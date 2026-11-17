@@ -7,23 +7,29 @@ NETSHOOT=nicolaka/netshoot:v0.13
 
 CASES=(
   "allow ts-gw        tailscale  10.10.0.2  80    edge   L4"
+  "allow locust-gw    locust     10.10.0.2  80    edge   L4"
   "allow gw-front     gateway    10.10.1.11 8080  front  L4"
-  "allow front-apilb  front      10.10.1.2  8000  front  L4"
+  "allow gw-front     gateway    10.10.1.12 8080  front  L4"
+  "allow front-apilb  front-1    10.10.1.2  8000  front  L4"
+  "allow front-apilb  front-2    10.10.1.2  8000  front  L4"
   "allow gw-api       gateway    10.10.2.21 8000  back   L4"
-  "allow api-pg       api        10.10.3.41 5432  data   L4"
+  "allow gw-api       gateway    10.10.2.22 8000  back   L4"
+  "allow gw-api       gateway    10.10.2.23 8000  back   L4"
+  "allow api-pg       api-1      10.10.3.41 5432  data   L4"
   "allow worker-pg    worker     10.10.3.41 5432  data   L4"
   "allow migrate-pg   db-migrate 10.10.3.41 5432  data   L4"
-  "allow api-redis    api        10.10.3.51 6379  data   L4"
+  "allow api-redis    api-1      10.10.3.51 6379  data   L4"
   "allow worker-redis worker     10.10.3.51 6379  data   L4"
-  "allow api-mq       api        10.10.4.61 5672  broker L4"
+  "allow api-mq       api-1      10.10.4.61 5672  broker L4"
   "allow worker-mq    worker     10.10.4.61 5672  broker L4"
   "deny  -            redis      10.10.3.41 5432  data   L4"
   "deny  -            worker     10.10.3.21 8000  data   L4"
   "deny  -            worker     10.10.4.61 15672 broker L4"
-  "deny  -            front      10.10.1.2  80    front  L4"
+  "deny  -            api-1      10.10.2.22 8000  back   L4"
+  "deny  -            front-1    10.10.1.2  80    front  L4"
   "deny  -            tailscale  10.10.0.2  8000  edge   L4"
-  "deny  -            front      10.10.2.21 8000  -      L3"
-  "deny  -            front      10.10.3.41 5432  -      L3"
+  "deny  -            front-1    10.10.2.21 8000  -      L3"
+  "deny  -            front-1    10.10.3.41 5432  -      L3"
   "deny  -            gateway    10.10.3.41 5432  -      L3"
   "deny  -            tailscale  10.10.2.21 8000  -      L3"
 )
@@ -53,6 +59,7 @@ role() {
     51) echo redis ;;
     6[123]) echo rabbitmq ;;
     82) echo db-migrate ;;
+    110) echo locust ;;
     *) echo "?" ;;
   esac
 }

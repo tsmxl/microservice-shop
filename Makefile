@@ -1,4 +1,4 @@
-S ?= api
+S ?= api-1
 R ?= api-pg
 
 init:
@@ -14,7 +14,7 @@ up:
 	docker compose up -d --build
 
 down:
-	docker compose --profile public down
+	docker compose --profile public --profile loadtest down
 
 ps:
 	docker compose ps -a
@@ -57,3 +57,12 @@ fw-log:
 
 smoke:
 	./scripts/smoke.sh
+
+chaos-api:
+	./scripts/chaos-api.sh
+
+load-ui:
+	docker compose --profile loadtest up -d locust
+
+load:
+	./scripts/loadtest.sh

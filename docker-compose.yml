@@ -40,6 +40,59 @@ x-backend-deps: &backend-deps
   db-migrate:
     condition: service_completed_successfully
 
+x-api: &api
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+  image: shop-api:local
+  build:
+    context: .
+    dockerfile: services/api/Dockerfile
+  init: true
+  environment:
+    <<: *backend-env
+    ADMIN_PASSWORD_FILE: /run/secrets/admin_password
+    ADMIN_TOKEN_FILE: /run/secrets/admin_token
+  secrets: [postgres_password, redis_password, rabbitmq_password, admin_password, admin_token]
+  healthcheck:
+    <<: *healthcheck
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/live', timeout=4)"]
+  deploy:
+    resources:
+      limits:
+        cpus: "${API_CPUS:-0.5}"
+        memory: ${API_MEM:-256M}
+  depends_on: *backend-deps
+
+x-front: &front
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+  image: shop-front:local
+  build:
+    context: .
+    dockerfile: services/front/Dockerfile
+  init: true
+  environment:
+    SHOP_TITLE: ${SHOP_TITLE:-DemoTape Shop}
+    SHOP_TZ: ${SHOP_TZ:-Europe/Moscow}
+    API_URL: http://gateway:8000
+    STORAGE_SECRET_FILE: /run/secrets/storage_secret
+  secrets: [storage_secret]
+  healthcheck:
+    <<: *healthcheck
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=4)"]
+  deploy:
+    resources:
+      limits:
+        cpus: "${FRONT_CPUS:-0.5}"
+        memory: ${FRONT_MEM:-384M}
+  depends_on:
+    firewall:
+      condition: service_healthy
+
 services:
   firewall:
     build:
@@ -199,18 +252,9 @@ services:
       init-dirs:
         condition: service_completed_successfully
 
-  api:
-    <<: *hardened
-    build:
-      context: .
-      dockerfile: services/api/Dockerfile
-    hostname: api
-    init: true
-    environment:
-      <<: *backend-env
-      ADMIN_PASSWORD_FILE: /run/secrets/admin_password
-      ADMIN_TOKEN_FILE: /run/secrets/admin_token
-    secrets: [postgres_password, redis_password, rabbitmq_password, admin_password, admin_token]
+  api-1:
+    <<: *api
+    hostname: api-1
     networks:
       back:
         ipv4_address: 10.10.2.21
@@ -218,15 +262,28 @@ services:
         ipv4_address: 10.10.3.21
       broker:
         ipv4_address: 10.10.4.21
-    healthcheck:
-      <<: *healthcheck
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/live', timeout=4)"]
-    deploy:
-      resources:
-        limits:
-          cpus: "${API_CPUS:-1.0}"
-          memory: ${API_MEM:-256M}
-    depends_on: *backend-deps
+
+  api-2:
+    <<: *api
+    hostname: api-2
+    networks:
+      back:
+        ipv4_address: 10.10.2.22
+      data:
+        ipv4_address: 10.10.3.22
+      broker:
+        ipv4_address: 10.10.4.22
+
+  api-3:
+    <<: *api
+    hostname: api-3
+    networks:
+      back:
+        ipv4_address: 10.10.2.23
+      data:
+        ipv4_address: 10.10.3.23
+      broker:
+        ipv4_address: 10.10.4.23
 
   worker:
     <<: *hardened
@@ -252,33 +309,19 @@ services:
           memory: ${WORKER_MEM:-192M}
     depends_on: *backend-deps
 
-  front:
-    <<: *hardened
-    build:
-      context: .
-      dockerfile: services/front/Dockerfile
-    hostname: front
-    init: true
-    environment:
-      SHOP_TITLE: ${SHOP_TITLE:-DemoTape Shop}
-      SHOP_TZ: ${SHOP_TZ:-Europe/Moscow}
-      API_URL: http://gateway:8000
-      STORAGE_SECRET_FILE: /run/secrets/storage_secret
-    secrets: [storage_secret]
+  front-1:
+    <<: *front
+    hostname: front-1
     networks:
       front:
         ipv4_address: 10.10.1.11
-    healthcheck:
-      <<: *healthcheck
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=4)"]
-    deploy:
-      resources:
-        limits:
-          cpus: "${FRONT_CPUS:-1.0}"
-          memory: ${FRONT_MEM:-384M}
-    depends_on:
-      firewall:
-        condition: service_healthy
+
+  front-2:
+    <<: *front
+    hostname: front-2
+    networks:
+      front:
+        ipv4_address: 10.10.1.12
 
   gateway:
     <<: *hardened
@@ -306,9 +349,15 @@ services:
           cpus: "0.5"
           memory: 128M
     depends_on:
-      front:
+      front-1:
         condition: service_healthy
-      api:
+      front-2:
+        condition: service_healthy
+      api-1:
+        condition: service_healthy
+      api-2:
+        condition: service_healthy
+      api-3:
         condition: service_healthy
 
   tailscale:
@@ -340,6 +389,33 @@ services:
     depends_on:
       init-dirs:
         condition: service_completed_successfully
+      gateway:
+        condition: service_healthy
+
+  locust:
+    <<: *hardened
+    image: locustio/locust:2.32.4
+    profiles: [loadtest]
+    hostname: locust
+    command: ["-f", "/mnt/locust/locustfile.py", "--host", "http://gateway"]
+    environment:
+      HOME: /tmp
+    ports:
+      - "127.0.0.1:${LOCUST_PORT:-8089}:8089"
+    volumes:
+      - ./loadtest:/mnt/locust
+    networks:
+      edge:
+        ipv4_address: 10.10.0.110
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8089/', timeout=4)"]
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 256M
+    depends_on:
       gateway:
         condition: service_healthy
 

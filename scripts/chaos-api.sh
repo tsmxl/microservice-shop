@@ -3,13 +3,13 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-port="$( { grep -E '^PUBLIC_PORT=' .env || true; } | tail -n 1 | cut -d= -f2- | tr -d "\"'")"
-base="http://127.0.0.1:${port:-8080}"
+port="$( { grep -E '^PUBLIC_TLS_PORT=' .env || true; } | tail -n 1 | cut -d= -f2- | tr -d "\"'")"
+base="https://127.0.0.1:${port:-8443}"
 
 probe_instances() {
   local count="$1" i hdr code inst
   for i in $(seq 1 "$count"); do
-    hdr="$(curl -sS --max-time 5 -D - -o /dev/null "$base/api/hello")"
+    hdr="$(curl -sS --cacert secrets/tls/ca.crt --max-time 5 -D - -o /dev/null "$base/api/hello")"
     code="$(awk 'NR==1 {print $2}' <<< "$hdr")"
     inst="$(awk 'tolower($1)=="x-instance:" {gsub("\r",""); print $2}' <<< "$hdr")"
     printf '  #%02d HTTP %s  X-Instance: %s\n' "$i" "${code:-err}" "${inst:-none}"

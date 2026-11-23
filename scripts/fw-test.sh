@@ -7,7 +7,7 @@ NETSHOOT=nicolaka/netshoot:v0.13
 
 CASES=(
   "allow ts-gw        tailscale  10.10.0.2  80    edge   L4"
-  "allow locust-gw    locust     10.10.0.2  80    edge   L4"
+  "allow locust-gw    locust     10.10.0.2  443   edge   L4"
   "allow gw-front     gateway    10.10.1.11 8080  front  L4"
   "allow gw-front     gateway    10.10.1.12 8080  front  L4"
   "allow front-apilb  front-1    10.10.1.2  8000  front  L4"

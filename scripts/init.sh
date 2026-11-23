@@ -47,7 +47,8 @@ for name in "${SECRETS[@]}"; do
   fi
 done
 touch secrets/ts_authkey
-chmod 644 secrets/*
+find secrets -maxdepth 1 -type f -exec chmod 644 {} +
+./scripts/tls.sh init
 [[ -s secrets/ts_authkey ]] || echo "secrets/ts_authkey is empty: put a Tailscale auth key there before make public"
 
 echo "== dirs"

@@ -4,7 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 port="$( { grep -E '^PUBLIC_PORT=' .env || true; } | tail -n 1 | cut -d= -f2- | tr -d "\"'")"
-base="http://127.0.0.1:${port:-8080}"
+tls_port="$( { grep -E '^PUBLIC_TLS_PORT=' .env || true; } | tail -n 1 | cut -d= -f2- | tr -d "\"'")"
+http_base="http://127.0.0.1:${port:-8080}"
+base="https://127.0.0.1:${tls_port:-8443}"
 
 fail() {
   echo "FAIL: $1"
@@ -15,7 +17,7 @@ fail() {
 expect() {
   local url="$1" pattern="$2" body=""
   for _ in $(seq 1 15); do
-    body="$(curl -fsS --max-time 5 "$url" || true)"
+    body="$(curl -fsS --cacert secrets/tls/ca.crt --max-time 5 "$url" || true)"
     if grep -q "$pattern" <<< "$body"; then
       echo "ok $url contains $pattern"
       return 0
@@ -41,6 +43,11 @@ for attempt in $(seq 1 60); do
   fi
   sleep 3
 done
+
+echo "== HTTP -> HTTPS redirect"
+code="$(curl -sS -o /dev/null -w '%{http_code}' "$http_base/api/hello")"
+[[ "$code" == 301 ]] || fail "expected 301 redirect on HTTP, got $code"
+echo "ok $http_base/api/hello -> HTTP 301"
 
 echo "== requests through gateway"
 expect "$base/api/hello" '"instance"'

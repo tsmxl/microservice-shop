@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app.admin import require_admin
+from app.admin import require_permission
 from app.config import INSTANCE
 
 log = logging.getLogger("api.orders")
@@ -117,7 +117,7 @@ async def get_order(order_id: int, request: Request) -> dict:
     }
 
 
-@router.get("/orders", dependencies=[Depends(require_admin)])
+@router.get("/orders", dependencies=[Depends(require_permission("orders:read"))])
 async def list_orders(request: Request, limit: int = Query(default=50, ge=1, le=500)) -> list[dict]:
     async with request.app.state.pg.connection() as conn:
         cur = await conn.execute(
@@ -138,7 +138,7 @@ async def feed(request: Request, limit: int = Query(default=10, ge=1, le=20)) ->
     return await request.app.state.cache.feed(limit)
 
 
-@router.get("/stats", dependencies=[Depends(require_admin)])
+@router.get("/stats", dependencies=[Depends(require_permission("stats:read"))])
 async def stats(request: Request) -> dict:
     async with request.app.state.pg.connection() as conn:
         cur = await conn.execute(

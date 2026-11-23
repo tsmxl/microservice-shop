@@ -54,6 +54,9 @@ x-api: &api
     <<: *backend-env
     ADMIN_PASSWORD_FILE: /run/secrets/admin_password
     ADMIN_TOKEN_FILE: /run/secrets/admin_token
+    ACL_FILE: /etc/shop-acl/acl.conf
+  volumes:
+    - ./infra/acl:/etc/shop-acl:ro
   secrets: [postgres_password, redis_password, rabbitmq_password, admin_password, admin_token]
   healthcheck:
     <<: *healthcheck
@@ -330,9 +333,11 @@ services:
       net.ipv4.ip_unprivileged_port_start: 0
     ports:
       - "${PUBLIC_BIND:-127.0.0.1}:${PUBLIC_PORT:-8080}:80"
+      - "${PUBLIC_BIND:-127.0.0.1}:${PUBLIC_TLS_PORT:-8443}:443"
       - "127.0.0.1:${STATS_PORT:-8404}:8404"
     volumes:
       - ./infra/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./secrets/tls:/etc/haproxy/certs:ro
     networks:
       edge:
         ipv4_address: 10.10.0.2
@@ -397,13 +402,15 @@ services:
     image: locustio/locust:2.32.4
     profiles: [loadtest]
     hostname: locust
-    command: ["-f", "/mnt/locust/locustfile.py", "--host", "http://gateway"]
+    command: ["-f", "/mnt/locust/locustfile.py", "--host", "https://gateway"]
     environment:
       HOME: /tmp
+      REQUESTS_CA_BUNDLE: /etc/locust/ca.crt
     ports:
       - "127.0.0.1:${LOCUST_PORT:-8089}:8089"
     volumes:
       - ./loadtest:/mnt/locust
+      - ./secrets/tls/ca.crt:/etc/locust/ca.crt:ro
     networks:
       edge:
         ipv4_address: 10.10.0.110

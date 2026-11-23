@@ -3,20 +3,20 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-port="$( { grep -E '^PUBLIC_PORT=' .env || true; } | tail -n 1 | cut -d= -f2- | tr -d "\"'")"
-base="http://127.0.0.1:${port:-8080}"
+port="$( { grep -E '^PUBLIC_TLS_PORT=' .env || true; } | tail -n 1 | cut -d= -f2- | tr -d "\"'")"
+base="https://127.0.0.1:${port:-8443}"
 
 echo "== services"
 docker compose ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
 
 echo "== GET $base/api/hello"
-curl -fsS "$base/api/hello" | python3 -m json.tool --no-ensure-ascii
+curl -fsS --cacert secrets/tls/ca.crt "$base/api/hello" | python3 -m json.tool --no-ensure-ascii
 
 echo "== GET $base/api/health"
-curl -fsS "$base/api/health" | python3 -m json.tool --no-ensure-ascii
+curl -fsS --cacert secrets/tls/ca.crt "$base/api/health" | python3 -m json.tool --no-ensure-ascii
 
 echo "== GET $base/"
-curl -fsS -o /dev/null -w 'HTTP %{http_code}, %{size_download} bytes\n' "$base/"
+curl -fsS --cacert secrets/tls/ca.crt -o /dev/null -w 'HTTP %{http_code}, %{size_download} bytes\n' "$base/"
 
 echo "== postgres"
 docker compose exec -T postgres psql -U shop -d shop -tAc 'select version()'

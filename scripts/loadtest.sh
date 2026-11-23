@@ -16,7 +16,7 @@ docker compose --profile loadtest rm -sf locust >/dev/null 2>&1 || true
 
 ARGS=(
   -f /mnt/locust/locustfile.py
-  --host http://gateway
+  --host https://gateway
   --headless
   --html "/mnt/locust/results/report-${STAMP}.html"
   --csv "/mnt/locust/results/stats-${STAMP}"

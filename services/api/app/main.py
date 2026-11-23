@@ -12,7 +12,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 from redis.asyncio import Redis
 
-from app import admin, catalog, orders
+from app import acl, admin, catalog, orders
 from app.cache import Cache
 from app.config import INSTANCE, secret
 from app.events import Events
@@ -58,6 +58,7 @@ async def lifespan(app: FastAPI):
     app.state.events = Events()
     app.state.admin_password = secret("ADMIN_PASSWORD")
     app.state.admin_token = secret("ADMIN_TOKEN")
+    app.state.acl = acl.IpAcl(os.environ.get("ACL_FILE", "/etc/shop-acl/acl.conf"))
     connect_task = asyncio.create_task(app.state.events.connect())
     log.info("api %s started", INSTANCE)
     yield
@@ -71,6 +72,20 @@ app = FastAPI(title="shop-api", lifespan=lifespan)
 app.include_router(catalog.router)
 app.include_router(orders.router)
 app.include_router(admin.router)
+
+
+@app.middleware("http")
+async def check_acl(request: Request, call_next):
+    if request.url.path not in ("/live", "/health"):
+        client_ip = request.client.host if request.client else ""
+        allowed, rule = request.app.state.acl.check(client_ip)
+        if not allowed:
+            log.warning("acl denied %s on %s %s (%s)", client_ip, request.method, request.url.path, rule)
+            return JSONResponse(
+                {"detail": f"Доступ с IP {client_ip} запрещён правилом ACL ({rule})"},
+                status_code=403,
+            )
+    return await call_next(request)
 
 
 @app.middleware("http")

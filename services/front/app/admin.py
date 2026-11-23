@@ -8,6 +8,13 @@ from app.theme import FORMATS, STATUSES, frame, local, money, parse_local, parse
 
 ORDERS_SECONDS = 5
 
+ROLES = {
+    "customer": "Покупатель",
+    "manager": "Менеджер",
+    "auditor": "Аудитор",
+    "admin": "Администратор",
+}
+
 PRODUCT_COLUMNS = [
     {"name": "id", "label": "№", "field": "id", "align": "left", "sortable": True},
     {"name": "title", "label": "Название", "field": "title", "align": "left", "sortable": True},
@@ -28,6 +35,15 @@ ORDER_COLUMNS = [
     {"name": "status", "label": "Статус", "field": "status_text", "align": "left"},
     {"name": "reason", "label": "Причина", "field": "reason", "align": "left"},
     {"name": "worker", "label": "Обработал", "field": "processed_by", "align": "left"},
+]
+
+USER_COLUMNS = [
+    {"name": "id", "label": "№", "field": "id", "align": "left"},
+    {"name": "username", "label": "Логин", "field": "username", "align": "left"},
+    {"name": "role", "label": "Роль", "field": "role_name", "align": "left"},
+    {"name": "perms", "label": "Права", "field": "perms_text", "align": "left"},
+    {"name": "active", "label": "Статус", "field": "active_text", "align": "left"},
+    {"name": "created", "label": "Создан", "field": "created_text", "align": "left"},
 ]
 
 
@@ -51,6 +67,16 @@ def order_row(order: dict) -> dict:
     }
 
 
+def user_row(user: dict) -> dict:
+    return {
+        **user,
+        "role_name": ROLES.get(user["role"], user["role"]),
+        "perms_text": ", ".join(user["permissions"]),
+        "active_text": "активен" if user["active"] else "отключён",
+        "created_text": local(parse_time(user["created_at"])),
+    }
+
+
 def logout() -> None:
     app.storage.user.pop("admin_token", None)
     ui.navigate.to("/admin")
@@ -58,7 +84,11 @@ def logout() -> None:
 
 def login_form(api: ApiSession) -> None:
     async def submit() -> None:
-        response = await api.call("POST", "/admin/login", json={"password": password.value or ""})
+        response = await api.call(
+            "POST",
+            "/auth/login",
+            json={"username": (username.value or "").strip(), "password": password.value or ""},
+        )
         if response is None:
             return
         if response.status_code != 200:
@@ -68,16 +98,20 @@ def login_form(api: ApiSession) -> None:
         ui.navigate.to("/admin")
 
     with ui.card().props("flat bordered").classes("w-full max-w-sm mx-auto p-6 gap-4"):
-        ui.label("Вход в админку").classes("text-h6")
+        ui.label("Вход в панель управления").classes("text-h6")
+        username = ui.input("Логин", value="admin").classes("w-full")
         password = ui.input("Пароль", password=True, password_toggle_button=True).classes("w-full")
         password.on("keydown.enter", submit)
         ui.button("Войти", on_click=submit).props("no-caps").classes("w-full")
 
 
 class AdminPanel:
-    def __init__(self, api: ApiSession) -> None:
+    def __init__(self, api: ApiSession, me: dict) -> None:
         self.api = api
+        self.me = me
+        self.permissions = set(me.get("permissions", []))
         self.products_table = None
+        self.users_table = None
 
     async def request(self, method: str, path: str, **kwargs) -> httpx.Response | None:
         response = await self.api.call(method, path, **kwargs)
@@ -99,12 +133,14 @@ class AdminPanel:
 
     def build(self) -> None:
         with ui.row().classes("w-full items-center justify-between"):
-            ui.label("Админка").classes("text-h5")
+            role_label = ROLES.get(self.me["role"], self.me["role"])
+            ui.label(f"Админка — {self.me['username']} ({role_label})").classes("text-h5")
             ui.button("Выйти", icon="logout", on_click=logout).props("flat no-caps color=grey-5")
         self.stats_box = ui.row().classes("w-full gap-6")
         with ui.tabs().props("align=left no-caps").classes("w-full") as tabs:
             releases = ui.tab("Релизы", icon="album")
             orders = ui.tab("Заказы", icon="receipt_long")
+            users = ui.tab("Пользователи (RBAC)", icon="group") if "users:read" in self.permissions else None
         with ui.tab_panels(tabs, value=releases).classes("w-full bg-transparent"):
             with ui.tab_panel(releases).classes("gap-3 px-0"):
                 with ui.row().classes("gap-2"):
@@ -119,6 +155,18 @@ class AdminPanel:
                     "text-grey-6"
                 )
                 self.orders_box = ui.column().classes("w-full")
+            if users is not None:
+                with ui.tab_panel(users).classes("gap-3 px-0"):
+                    with ui.row().classes("gap-2"):
+                        ui.button("Добавить пользователя", icon="person_add", on_click=self.create_user).props("no-caps")
+                        ui.button("Сменить роль", icon="badge", on_click=self.change_role_selected).props(
+                            "no-caps outline"
+                        )
+                        ui.button("Вкл / выкл", icon="toggle_on", on_click=self.toggle_selected).props("no-caps outline")
+                        ui.button("Удалить", icon="delete", on_click=self.delete_user_selected).props(
+                            "no-caps outline color=accent"
+                        )
+                    self.users_box = ui.column().classes("w-full")
         ui.timer(ORDERS_SECONDS, self.load_orders_and_stats)
 
     async def load_products(self) -> None:
@@ -168,6 +216,113 @@ class AdminPanel:
                 row_key="id",
                 pagination=20,
             ).props("flat bordered").classes("w-full")
+
+    async def load_users(self) -> None:
+        if "users:read" not in self.permissions:
+            return
+        users = await self.fetch("/users")
+        self.users_box.clear()
+        with self.users_box:
+            if users is None:
+                ui.label("Список пользователей не загрузился").classes("text-accent")
+                self.users_table = None
+                return
+            if not users:
+                ui.label("В таблице users пока нет пользователей (вы вошли под встроенным admin).").classes(
+                    "text-grey-6"
+                )
+                self.users_table = None
+                return
+            self.users_table = ui.table(
+                columns=USER_COLUMNS,
+                rows=[user_row(user) for user in users],
+                row_key="id",
+                selection="single",
+                pagination=20,
+            ).props("flat bordered").classes("w-full")
+
+    def selected_user(self) -> dict | None:
+        if self.users_table is None or not self.users_table.selected:
+            ui.notify("Сначала отметьте пользователя в таблице", type="warning")
+            return None
+        return self.users_table.selected[0]
+
+    async def create_user(self) -> None:
+        with ui.dialog() as dialog, ui.card().classes("w-full max-w-md gap-3"):
+            ui.label("Новый пользователь").classes("text-h6")
+            username = ui.input("Логин (латиница, цифры, _.-)").classes("w-full")
+            password = ui.input("Пароль (от 6 символов)", password=True, password_toggle_button=True).classes("w-full")
+            role = ui.select(ROLES, value="auditor", label="Роль").classes("w-full")
+
+            async def save() -> None:
+                body = {"username": (username.value or "").strip(), "password": password.value or "", "role": role.value}
+                response = await self.request("POST", "/users", json=body)
+                if response is None:
+                    return
+                if response.status_code != 201:
+                    ui.notify(error_text(response), type="negative")
+                    return
+                ui.notify(f"Пользователь {body['username']} создан", type="positive")
+                dialog.submit(True)
+
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Отмена", on_click=lambda: dialog.submit(False)).props("flat no-caps")
+                ui.button("Создать", on_click=save).props("no-caps")
+        saved = await dialog
+        dialog.delete()
+        if saved:
+            await self.load_users()
+
+    async def change_role_selected(self) -> None:
+        user = self.selected_user()
+        if user is None:
+            return
+        with ui.dialog() as dialog, ui.card().classes("w-full max-w-sm gap-3"):
+            ui.label(f"Роль для {user['username']}").classes("text-h6")
+            role = ui.select(ROLES, value=user["role"], label="Роль").classes("w-full")
+
+            async def save() -> None:
+                response = await self.request("PATCH", f"/users/{user['id']}", json={"role": role.value})
+                if response is None:
+                    return
+                if response.status_code != 200:
+                    ui.notify(error_text(response), type="negative")
+                    return
+                ui.notify(f"Роль {user['username']} обновлена", type="positive")
+                dialog.submit(True)
+
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Отмена", on_click=lambda: dialog.submit(False)).props("flat no-caps")
+                ui.button("Сохранить", on_click=save).props("no-caps")
+        saved = await dialog
+        dialog.delete()
+        if saved:
+            await self.load_users()
+
+    async def toggle_selected(self) -> None:
+        user = self.selected_user()
+        if user is None:
+            return
+        response = await self.request("PATCH", f"/users/{user['id']}", json={"active": not user["active"]})
+        if response is None:
+            return
+        if response.status_code != 200:
+            ui.notify(error_text(response), type="negative")
+            return
+        await self.load_users()
+
+    async def delete_user_selected(self) -> None:
+        user = self.selected_user()
+        if user is None:
+            return
+        response = await self.request("DELETE", f"/users/{user['id']}")
+        if response is None:
+            return
+        if response.status_code != 204:
+            ui.notify(error_text(response), type="negative")
+            return
+        ui.notify(f"Пользователь {user['username']} удалён", type="positive")
+        await self.load_users()
 
     def selected(self) -> dict | None:
         if self.products_table is None or not self.products_table.selected:
@@ -274,7 +429,17 @@ async def page() -> None:
         if not token:
             login_form(api)
             return
-        panel = AdminPanel(api)
+        me = await api.get_json("/auth/me", notify=False)
+        if me is None:
+            logout()
+            return
+        if me["role"] == "customer":
+            with ui.card().props("flat bordered").classes("w-full max-w-md mx-auto p-6 gap-4"):
+                ui.label(f"Вы вошли как {me['username']} (Покупатель). Доступа к панели управления нет.")
+                ui.button("Выйти", on_click=logout).props("no-caps")
+            return
+        panel = AdminPanel(api, me)
         panel.build()
     await panel.load_products()
     await panel.load_orders_and_stats()
+    await panel.load_users()

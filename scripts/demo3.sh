@@ -3,8 +3,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-port="$( { grep -E '^PUBLIC_PORT=' .env || true; } | tail -n 1 | cut -d= -f2- | tr -d "\"'")"
-api="http://127.0.0.1:${port:-8080}/api"
+port="$( { grep -E '^PUBLIC_TLS_PORT=' .env || true; } | tail -n 1 | cut -d= -f2- | tr -d "\"'")"
+api="https://127.0.0.1:${port:-8443}/api"
+CA=(--cacert secrets/tls/ca.crt)
 customer="demo3-$(date +%H%M%S)"
 
 field() {
@@ -20,7 +21,7 @@ pretty() {
 }
 
 cache_header() {
-  curl -fsS -o /dev/null -D - "$api/products/$1" | tr -d '\r' | grep -i '^x-cache'
+  curl -fsS "${CA[@]}" -o /dev/null -D - "$api/products/$1" | tr -d '\r' | grep -i '^x-cache'
 }
 
 rcli() {
@@ -34,7 +35,7 @@ psql_shop() {
 wait_order() {
   local body status
   for _ in $(seq 1 20); do
-    body="$(curl -fsS "$api/orders/$1")"
+    body="$(curl -fsS "${CA[@]}" "$api/orders/$1")"
     status="$(field status <<< "$body")"
     if [[ "$status" != pending ]]; then
       pretty <<< "$body"
@@ -48,7 +49,7 @@ wait_order() {
 
 place_order() {
   local response
-  response="$(curl -sS -H 'Content-Type: application/json' -w '\n%{http_code}' \
+  response="$(curl -sS "${CA[@]}" -H 'Content-Type: application/json' -w '\n%{http_code}' \
     -d "{\"customer\":\"$customer\",\"items\":[{\"product_id\":$1,\"qty\":$2}]}" "$api/orders")"
   echo "POST /api/orders qty=$2 -> HTTP $(tail -n 1 <<< "$response")" >&2
   head -n 1 <<< "$response" | field id
@@ -56,14 +57,14 @@ place_order() {
 
 echo "== admin login"
 token="$(printf '{"password":"%s"}' "$(cat secrets/admin_password)" \
-  | curl -fsS -H 'Content-Type: application/json' --data-binary @- "$api/admin/login" | field token)"
+  | curl -fsS "${CA[@]}" -H 'Content-Type: application/json' --data-binary @- "$api/admin/login" | field token)"
 auth="Authorization: Bearer $token"
 echo "token received"
 
 echo "== scenario 1: catalog CRUD with cache-aside"
 drop_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 body="{\"title\":\"Демо-релиз $customer\",\"artist\":\"demo3.sh\",\"format\":\"cassette\",\"description\":\"Создан скриптом demo3\",\"price\":\"500.00\",\"stock\":5,\"drop_at\":\"$drop_at\",\"per_customer_limit\":2}"
-created="$(curl -fsS -H "$auth" -H 'Content-Type: application/json' -d "$body" "$api/products")"
+created="$(curl -fsS "${CA[@]}" -H "$auth" -H 'Content-Type: application/json' -d "$body" "$api/products")"
 id="$(field id <<< "$created")"
 echo "INSERT: POST /api/products -> id $id"
 pretty <<< "$created"
@@ -75,18 +76,18 @@ echo "redis TTL product:$id = $(rcli TTL "product:$id") s"
 
 echo "== UPDATE price 500 -> 450 drops the cached copy"
 updated="${body/\"500.00\"/\"450.00\"}"
-curl -fsS -o /dev/null -w "PUT /api/products/$id -> HTTP %{http_code}\n" \
+curl -fsS "${CA[@]}" -o /dev/null -w "PUT /api/products/$id -> HTTP %{http_code}\n" \
   -X PUT -H "$auth" -H 'Content-Type: application/json' -d "$updated" "$api/products/$id"
 echo "redis EXISTS product:$id = $(rcli EXISTS "product:$id")"
 cache_header "$id"
-echo "price now: $(curl -fsS "$api/products/$id" | field price)"
+echo "price now: $(curl -fsS "${CA[@]}" "$api/products/$id" | field price)"
 
 echo "== DELETE"
-curl -fsS -o /dev/null -w 'DELETE -> HTTP %{http_code}\n' -X DELETE -H "$auth" "$api/products/$id"
-curl -sS -o /dev/null -w 'GET after delete -> HTTP %{http_code}\n' "$api/products/$id"
+curl -fsS "${CA[@]}" -o /dev/null -w 'DELETE -> HTTP %{http_code}\n' -X DELETE -H "$auth" "$api/products/$id"
+curl -sS "${CA[@]}" -o /dev/null -w 'GET after delete -> HTTP %{http_code}\n' "$api/products/$id"
 
 echo "== scenario 2: order through rabbitmq and worker"
-pick="$(curl -fsS "$api/products" | python3 -c 'import json, sys
+pick="$(curl -fsS "${CA[@]}" "$api/products" | python3 -c 'import json, sys
 from datetime import datetime, timezone
 now = datetime.now(timezone.utc)
 for product in json.load(sys.stdin):
@@ -111,10 +112,10 @@ echo "== worker log"
 docker compose logs --no-color worker | grep -E "order ($first|$second) " | tail -n 2 || true
 
 echo "== feed:recent in redis"
-curl -fsS "$api/feed?limit=3" | pretty
+curl -fsS "${CA[@]}" "$api/feed?limit=3" | pretty
 
 echo "== delete a release with orders is refused"
-curl -sS -w '\nHTTP %{http_code}\n' -X DELETE -H "$auth" "$api/products/$pid"
+curl -sS "${CA[@]}" -w '\nHTTP %{http_code}\n' -X DELETE -H "$auth" "$api/products/$pid"
 
 echo "== postgres: orders and audit log"
 psql_shop "SELECT id, customer, status, reason, total, processed_by FROM orders ORDER BY id DESC LIMIT 2;"

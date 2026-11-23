@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, Field
 
-from app.admin import require_admin
+from app.admin import require_permission
 from app.cache import LIST_KEY, LIST_TTL, PRODUCT_TTL, product_key
 
 log = logging.getLogger("api.catalog")
@@ -82,7 +82,7 @@ async def get_product(product_id: int, request: Request) -> JSONResponse:
     return JSONResponse(product, headers={"X-Cache": state})
 
 
-@router.post("/products", status_code=201, dependencies=[Depends(require_admin)])
+@router.post("/products", status_code=201, dependencies=[Depends(require_permission("catalog:write"))])
 async def create_product(payload: ProductIn, request: Request) -> JSONResponse:
     async with request.app.state.pg.connection() as conn:
         cur = await conn.execute(
@@ -99,7 +99,7 @@ async def create_product(payload: ProductIn, request: Request) -> JSONResponse:
     return JSONResponse(product, status_code=201)
 
 
-@router.put("/products/{product_id}", dependencies=[Depends(require_admin)])
+@router.put("/products/{product_id}", dependencies=[Depends(require_permission("catalog:write"))])
 async def update_product(product_id: int, payload: ProductIn, request: Request) -> JSONResponse:
     async with request.app.state.pg.connection() as conn:
         cur = await conn.execute(
@@ -120,7 +120,7 @@ async def update_product(product_id: int, payload: ProductIn, request: Request) 
     return JSONResponse(product)
 
 
-@router.delete("/products/{product_id}", status_code=204, dependencies=[Depends(require_admin)])
+@router.delete("/products/{product_id}", status_code=204, dependencies=[Depends(require_permission("catalog:write"))])
 async def delete_product(product_id: int, request: Request) -> Response:
     try:
         async with request.app.state.pg.connection() as conn:

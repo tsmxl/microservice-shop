@@ -66,3 +66,15 @@ load-ui:
 
 load:
 	./scripts/loadtest.sh
+
+demo7:
+	./scripts/demo7.sh
+
+tls-info:
+	./scripts/tls.sh info
+
+tls-rotate:
+	./scripts/tls.sh rotate
+
+tls-revoke:
+	./scripts/tls.sh revoke

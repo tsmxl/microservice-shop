@@ -78,3 +78,9 @@ tls-rotate:
 
 tls-revoke:
 	./scripts/tls.sh revoke
+
+demo8:
+	./scripts/demo8.sh
+
+waf-log:
+	docker compose logs --no-color --tail 80 waf | grep -E '(ModSecurity|limiting requests)' || true

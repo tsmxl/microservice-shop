@@ -40,7 +40,7 @@ CN = shop.local
 basicConstraints = CA:FALSE
 keyUsage = digitalSignature, keyEncipherment
 extendedKeyUsage = serverAuth
-subjectAltName = DNS:localhost,DNS:shop.local,DNS:gateway,IP:127.0.0.1,IP:10.10.0.2
+subjectAltName = DNS:localhost,DNS:shop.local,DNS:gateway,DNS:waf,IP:127.0.0.1,IP:10.10.0.2,IP:10.10.0.4
 EOF
 }
 
@@ -49,8 +49,8 @@ issue_server() {
     -keyout "$TLS_DIR/server.key" -out "$TLS_DIR/server.csr" -config "$CONF" >/dev/null 2>&1
   openssl ca -batch -config "$CONF" -in "$TLS_DIR/server.csr" -out "$TLS_DIR/server.crt" >/dev/null 2>&1
   cat "$TLS_DIR/server.crt" "$TLS_DIR/server.key" > "$TLS_DIR/shop.pem.new"
-  chmod 644 "$TLS_DIR/shop.pem.new" "$TLS_DIR/server.crt" "$TLS_DIR/ca.crt"
-  chmod 600 "$TLS_DIR/server.key" "$TLS_DIR/ca.key"
+  chmod 644 "$TLS_DIR/shop.pem.new" "$TLS_DIR/server.crt" "$TLS_DIR/server.key" "$TLS_DIR/ca.crt"
+  chmod 600 "$TLS_DIR/ca.key"
   mv "$TLS_DIR/shop.pem.new" "$TLS_DIR/shop.pem"
 }
 
@@ -73,6 +73,7 @@ init_tls() {
     openssl ca -config "$CONF" -gencrl -out "$TLS_DIR/ca.crl" >/dev/null 2>&1
     chmod 644 "$TLS_DIR/ca.crl"
   fi
+  [[ -f "$TLS_DIR/server.key" ]] && chmod 644 "$TLS_DIR/server.key"
 }
 
 rotate_tls() {
@@ -83,7 +84,7 @@ rotate_tls() {
   issue_server
   new_serial="$(openssl x509 -in "$TLS_DIR/server.crt" -noout -serial)"
   echo "== rotated server cert: $old_serial -> $new_serial"
-  docker compose restart gateway
+  docker compose restart gateway waf
 }
 
 revoke_tls() {

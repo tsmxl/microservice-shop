@@ -7,6 +7,7 @@ NETSHOOT=nicolaka/netshoot:v0.13
 
 CASES=(
   "allow ts-gw        tailscale  10.10.0.2  80    edge   L4"
+  "allow waf-gw       waf        10.10.0.2  443   edge   L4"
   "allow locust-gw    locust     10.10.0.2  443   edge   L4"
   "allow gw-front     gateway    10.10.1.11 8080  front  L4"
   "allow gw-front     gateway    10.10.1.12 8080  front  L4"
@@ -28,10 +29,12 @@ CASES=(
   "deny  -            api-1      10.10.2.22 8000  back   L4"
   "deny  -            front-1    10.10.1.2  80    front  L4"
   "deny  -            tailscale  10.10.0.2  8000  edge   L4"
+  "deny  -            waf        10.10.0.2  8000  edge   L4"
   "deny  -            front-1    10.10.2.21 8000  -      L3"
   "deny  -            front-1    10.10.3.41 5432  -      L3"
   "deny  -            gateway    10.10.3.41 5432  -      L3"
   "deny  -            tailscale  10.10.2.21 8000  -      L3"
+  "deny  -            waf        10.10.3.41 5432  -      L3"
 )
 
 PROBE='for target in "$@"; do
@@ -52,6 +55,7 @@ role() {
   case "$host" in
     2) echo gateway ;;
     3) echo tailscale ;;
+    4) echo waf ;;
     1[12]) echo front ;;
     2[123]) echo api ;;
     3[12]) echo worker ;;

@@ -163,6 +163,7 @@ log_drops() {
       if (host == 1) return "host"
       if (host == 2) return "gateway"
       if (host == 3) return "tailscale"
+      if (host == 4) return "waf"
       if (host >= 11 && host <= 12) return "front"
       if (host >= 21 && host <= 23) return "api"
       if (host >= 31 && host <= 32) return "worker"

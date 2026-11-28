@@ -5,6 +5,9 @@ import time
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from app.config import INSTANCE
+from app.metrics import CACHE_OPS
+
 log = logging.getLogger("api.cache")
 
 PRODUCT_TTL = 300
@@ -32,14 +35,18 @@ class Cache:
 
     async def get(self, key: str) -> tuple[object | None, str]:
         if not self.available():
+            CACHE_OPS.labels(result="BYPASS", instance=INSTANCE).inc()
             return None, "BYPASS"
         try:
             raw = await self.redis.get(key)
         except (RedisError, OSError) as exc:
             self.failed(exc)
+            CACHE_OPS.labels(result="BYPASS", instance=INSTANCE).inc()
             return None, "BYPASS"
         if raw is None:
+            CACHE_OPS.labels(result="MISS", instance=INSTANCE).inc()
             return None, "MISS"
+        CACHE_OPS.labels(result="HIT", instance=INSTANCE).inc()
         return json.loads(raw), "HIT"
 
     async def put(self, key: str, value: object, ttl: int) -> None:

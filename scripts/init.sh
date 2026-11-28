@@ -12,6 +12,7 @@ SECRETS=(
   admin_password
   admin_token
   storage_secret
+  grafana_password
 )
 
 env_get() {
@@ -95,3 +96,4 @@ fi
 
 echo "== done"
 echo "admin password: secrets/admin_password"
+echo "grafana password: secrets/grafana_password"

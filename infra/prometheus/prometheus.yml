@@ -1,0 +1,39 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["127.0.0.1:9090"]
+
+  - job_name: api
+    static_configs:
+      - targets: ["10.10.6.21:8000", "10.10.6.22:8000", "10.10.6.23:8000"]
+
+  - job_name: haproxy
+    static_configs:
+      - targets: ["10.10.6.2:8404"]
+
+  - job_name: rabbitmq
+    static_configs:
+      - targets: ["10.10.6.61:15692"]
+
+  - job_name: postgres
+    static_configs:
+      - targets: ["10.10.6.91:9187"]
+
+  - job_name: redis
+    static_configs:
+      - targets: ["10.10.6.92:9121"]
+
+  - job_name: waf-nginx
+    static_configs:
+      - targets: ["10.10.6.93:9113"]
+
+  - job_name: linux-node
+    static_configs:
+      - targets: ["10.10.6.94:9100"]

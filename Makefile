@@ -84,3 +84,6 @@ demo8:
 
 waf-log:
 	docker compose logs --no-color --tail 80 waf | grep -E '(ModSecurity|limiting requests)' || true
+
+demo9:
+	./scripts/demo9.sh

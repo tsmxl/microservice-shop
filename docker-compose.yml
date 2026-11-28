@@ -126,12 +126,14 @@ services:
     command:
       - |
         set -e
-        mkdir -p /data/postgres /data/redis /data/rabbitmq /data/tailscale
+        mkdir -p /data/postgres /data/redis /data/rabbitmq /data/tailscale /data/prometheus /data/grafana
         chown 999:999 /data/postgres
         chmod 700 /data/postgres
         chown 999:1000 /data/redis
         chown 100:101 /data/rabbitmq
         chmod 700 /data/tailscale
+        chown 65534:65534 /data/prometheus
+        chown 472:472 /data/grafana
         ls -ln /data
     volumes:
       - ${DATA_DIR:-./.data}:/data
@@ -237,10 +239,13 @@ services:
     secrets: [rabbitmq_password]
     volumes:
       - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-shop.conf:ro
+      - ./infra/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
       - ${DATA_DIR:-./.data}/rabbitmq:/var/lib/rabbitmq
     networks:
       broker:
         ipv4_address: 10.10.4.61
+      mgmt:
+        ipv4_address: 10.10.6.61
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
@@ -265,6 +270,8 @@ services:
         ipv4_address: 10.10.3.21
       broker:
         ipv4_address: 10.10.4.21
+      mgmt:
+        ipv4_address: 10.10.6.21
 
   api-2:
     <<: *api
@@ -276,6 +283,8 @@ services:
         ipv4_address: 10.10.3.22
       broker:
         ipv4_address: 10.10.4.22
+      mgmt:
+        ipv4_address: 10.10.6.22
 
   api-3:
     <<: *api
@@ -287,6 +296,8 @@ services:
         ipv4_address: 10.10.3.23
       broker:
         ipv4_address: 10.10.4.23
+      mgmt:
+        ipv4_address: 10.10.6.23
 
   worker:
     <<: *hardened
@@ -343,6 +354,8 @@ services:
         ipv4_address: 10.10.1.2
       back:
         ipv4_address: 10.10.2.2
+      mgmt:
+        ipv4_address: 10.10.6.2
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8404/"]
@@ -397,6 +410,168 @@ services:
           memory: 256M
     depends_on:
       gateway:
+        condition: service_healthy
+
+  pg-exporter:
+    <<: *hardened
+    image: prometheuscommunity/postgres-exporter:v0.16.0
+    hostname: pg-exporter
+    environment:
+      DATA_SOURCE_URI: postgres:5432/shop?sslmode=disable
+      DATA_SOURCE_USER: shop
+      DATA_SOURCE_PASS_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    networks:
+      data:
+        ipv4_address: 10.10.3.91
+      mgmt:
+        ipv4_address: 10.10.6.91
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9187/metrics"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.2"
+          memory: 64M
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  redis-exporter:
+    <<: *hardened
+    image: oliver006/redis_exporter:v1.67.0-alpine
+    hostname: redis-exporter
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
+    secrets: [redis_password]
+    networks:
+      data:
+        ipv4_address: 10.10.3.92
+      mgmt:
+        ipv4_address: 10.10.6.92
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "/redis_exporter", "--version"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.2"
+          memory: 64M
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  nginx-exporter:
+    <<: *hardened
+    image: nginx/nginx-prometheus-exporter:1.4.1
+    hostname: nginx-exporter
+    command: ["--nginx.scrape-uri=http://10.10.0.4:8080/stub_status"]
+    networks:
+      edge:
+        ipv4_address: 10.10.0.93
+      mgmt:
+        ipv4_address: 10.10.6.93
+    deploy:
+      resources:
+        limits:
+          cpus: "0.2"
+          memory: 64M
+    depends_on:
+      waf:
+        condition: service_healthy
+
+  node-exporter:
+    <<: *hardened
+    image: prom/node-exporter:v1.9.0
+    hostname: node-exporter
+    pid: host
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    networks:
+      mgmt:
+        ipv4_address: 10.10.6.94
+    deploy:
+      resources:
+        limits:
+          cpus: "0.2"
+          memory: 64M
+    depends_on:
+      firewall:
+        condition: service_healthy
+
+  prometheus:
+    <<: *hardened
+    image: prom/prometheus:v3.1.0
+    hostname: prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ${DATA_DIR:-./.data}/prometheus:/prometheus
+    networks:
+      mgmt:
+        ipv4_address: 10.10.6.100
+      ops:
+        ipv4_address: 10.10.7.100
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/healthy"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    depends_on:
+      init-dirs:
+        condition: service_completed_successfully
+      gateway:
+        condition: service_healthy
+
+  grafana:
+    <<: *hardened
+    image: grafana/grafana:11.5.2
+    hostname: grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/shop-overview.json
+    secrets: [grafana_password]
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ${DATA_DIR:-./.data}/grafana:/var/lib/grafana
+    networks:
+      ops:
+        ipv4_address: 10.10.7.101
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    depends_on:
+      init-dirs:
+        condition: service_completed_successfully
+      prometheus:
         condition: service_healthy
 
   tailscale:
@@ -495,6 +670,19 @@ networks:
     ipam:
       config:
         - subnet: 10.10.4.0/24
+  mgmt:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.name: shop-mgmt
+    ipam:
+      config:
+        - subnet: 10.10.6.0/24
+  ops:
+    driver_opts:
+      com.docker.network.bridge.name: shop-ops
+    ipam:
+      config:
+        - subnet: 10.10.7.0/24
 
 secrets:
   postgres_password:
@@ -511,3 +699,5 @@ secrets:
     file: ./secrets/storage_secret
   ts_authkey:
     file: ./secrets/ts_authkey
+  grafana_password:
+    file: ./secrets/grafana_password

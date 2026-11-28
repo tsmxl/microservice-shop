@@ -12,6 +12,9 @@ import psycopg
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
+from app.config import INSTANCE
+from app.metrics import AUTH_LOGINS
+
 log = logging.getLogger("api.rbac")
 router = APIRouter()
 
@@ -148,9 +151,11 @@ def user_json(row: dict) -> dict:
 @router.post("/admin/login")
 async def login(payload: LoginIn, request: Request) -> dict:
     if not hmac.compare_digest(payload.password.encode(), request.app.state.admin_password.encode()):
+        AUTH_LOGINS.labels(result="failed", role="admin", instance=INSTANCE).inc()
         await asyncio.sleep(1)
         raise HTTPException(401, "Неверный пароль")
     token = issue_token(request.app.state.admin_token, "admin", "admin")
+    AUTH_LOGINS.labels(result="ok", role="admin", instance=INSTANCE).inc()
     return {"token": token, "username": "admin", "role": "admin", "permissions": list(ROLE_PERMISSIONS["admin"])}
 
 
@@ -160,7 +165,9 @@ async def auth_login(payload: AuthLoginIn, request: Request) -> dict:
     if username == "admin":
         if hmac.compare_digest(payload.password.encode(), request.app.state.admin_password.encode()):
             token = issue_token(request.app.state.admin_token, "admin", "admin")
+            AUTH_LOGINS.labels(result="ok", role="admin", instance=INSTANCE).inc()
             return {"token": token, "username": "admin", "role": "admin", "permissions": list(ROLE_PERMISSIONS["admin"])}
+        AUTH_LOGINS.labels(result="failed", role="admin", instance=INSTANCE).inc()
         await asyncio.sleep(1)
         raise HTTPException(401, "Неверный логин или пароль")
     async with request.app.state.pg.connection() as conn:
@@ -170,9 +177,11 @@ async def auth_login(payload: AuthLoginIn, request: Request) -> dict:
         )
         row = await cur.fetchone()
     if row is None or not row["active"] or not verify_password(payload.password, row["password_hash"]):
+        AUTH_LOGINS.labels(result="failed", role="unknown", instance=INSTANCE).inc()
         await asyncio.sleep(1)
         raise HTTPException(401, "Неверный логин или пароль")
     token = issue_token(request.app.state.admin_token, row["username"], row["role"])
+    AUTH_LOGINS.labels(result="ok", role=row["role"], instance=INSTANCE).inc()
     return {
         "token": token,
         "username": row["username"],

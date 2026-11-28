@@ -12,10 +12,11 @@ from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 from redis.asyncio import Redis
 
-from app import acl, admin, catalog, orders
+from app import acl, admin, catalog, metrics, orders
 from app.cache import Cache
 from app.config import INSTANCE, secret
 from app.events import Events
+from app.metrics import ACL_DENIED, HTTP_DURATION, HTTP_REQUESTS
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("api")
@@ -76,10 +77,11 @@ app.include_router(admin.router)
 
 @app.middleware("http")
 async def check_acl(request: Request, call_next):
-    if request.url.path not in ("/live", "/health"):
+    if request.url.path not in ("/live", "/health", "/metrics"):
         client_ip = request.client.host if request.client else ""
         allowed, rule = request.app.state.acl.check(client_ip)
         if not allowed:
+            ACL_DENIED.labels(rule=rule, instance=INSTANCE).inc()
             log.warning("acl denied %s on %s %s (%s)", client_ip, request.method, request.url.path, rule)
             return JSONResponse(
                 {"detail": f"Доступ с IP {client_ip} запрещён правилом ACL ({rule})"},
@@ -90,8 +92,18 @@ async def check_acl(request: Request, call_next):
 
 @app.middleware("http")
 async def instance_header(request: Request, call_next):
+    started = time.perf_counter()
     response = await call_next(request)
     response.headers["X-Instance"] = INSTANCE
+    if request.url.path != "/metrics":
+        route = request.scope.get("route")
+        path = route.path if route is not None else request.url.path
+        HTTP_REQUESTS.labels(
+            method=request.method, path=path, status=str(response.status_code), instance=INSTANCE
+        ).inc()
+        HTTP_DURATION.labels(method=request.method, path=path, instance=INSTANCE).observe(
+            time.perf_counter() - started
+        )
     return response
 
 
@@ -153,6 +165,11 @@ async def hello(request: Request) -> dict:
 @app.get("/live")
 async def live() -> dict:
     return {"status": "ok", "instance": INSTANCE}
+
+
+@app.get("/metrics")
+async def prometheus_metrics():
+    return metrics.metrics_response()
 
 
 @app.get("/health")

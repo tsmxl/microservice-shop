@@ -16,6 +16,15 @@ server {
         return 200 "ok\n";
     }
 
+    location = /stub_status {
+        access_log off;
+        modsecurity off;
+        allow 10.10.0.93;
+        allow 127.0.0.1;
+        deny all;
+        stub_status;
+    }
+
     location / {
         return 301 https://$host:${PUBLIC_TLS_PORT}$request_uri;
     }

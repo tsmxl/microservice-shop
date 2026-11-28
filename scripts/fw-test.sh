@@ -8,6 +8,7 @@ NETSHOOT=nicolaka/netshoot:v0.13
 CASES=(
   "allow ts-gw        tailscale  10.10.0.2  80    edge   L4"
   "allow waf-gw       waf        10.10.0.2  443   edge   L4"
+  "allow ngxexp-waf   nginx-exporter 10.10.0.4 8080 edge L4"
   "allow locust-gw    locust     10.10.0.2  443   edge   L4"
   "allow gw-front     gateway    10.10.1.11 8080  front  L4"
   "allow gw-front     gateway    10.10.1.12 8080  front  L4"
@@ -19,10 +20,20 @@ CASES=(
   "allow api-pg       api-1      10.10.3.41 5432  data   L4"
   "allow worker-pg    worker     10.10.3.41 5432  data   L4"
   "allow migrate-pg   db-migrate 10.10.3.41 5432  data   L4"
+  "allow pgexp-pg     pg-exporter 10.10.3.41 5432 data   L4"
   "allow api-redis    api-1      10.10.3.51 6379  data   L4"
   "allow worker-redis worker     10.10.3.51 6379  data   L4"
+  "allow rdexp-redis  redis-exporter 10.10.3.51 6379 data L4"
   "allow api-mq       api-1      10.10.4.61 5672  broker L4"
   "allow worker-mq    worker     10.10.4.61 5672  broker L4"
+  "allow prom-gw      prometheus 10.10.6.2  8404  mgmt   L4"
+  "allow prom-api     prometheus 10.10.6.21 8000  mgmt   L4"
+  "allow prom-mq      prometheus 10.10.6.61 15692 mgmt   L4"
+  "allow prom-pgexp   prometheus 10.10.6.91 9187  mgmt   L4"
+  "allow prom-rdexp   prometheus 10.10.6.92 9121  mgmt   L4"
+  "allow prom-ngxexp  prometheus 10.10.6.93 9113  mgmt   L4"
+  "allow prom-node    prometheus 10.10.6.94 9100  mgmt   L4"
+  "allow graf-prom    grafana    10.10.7.100 9090 ops    L4"
   "deny  -            redis      10.10.3.41 5432  data   L4"
   "deny  -            worker     10.10.3.21 8000  data   L4"
   "deny  -            worker     10.10.4.61 15672 broker L4"
@@ -35,6 +46,8 @@ CASES=(
   "deny  -            gateway    10.10.3.41 5432  -      L3"
   "deny  -            tailscale  10.10.2.21 8000  -      L3"
   "deny  -            waf        10.10.3.41 5432  -      L3"
+  "deny  -            grafana    10.10.3.41 5432  -      L3"
+  "deny  -            prometheus 10.10.3.41 5432  -      L3"
 )
 
 PROBE='for target in "$@"; do
@@ -63,6 +76,12 @@ role() {
     51) echo redis ;;
     6[123]) echo rabbitmq ;;
     82) echo db-migrate ;;
+    91) echo pg-exporter ;;
+    92) echo redis-exporter ;;
+    93) echo nginx-exporter ;;
+    94) echo node-exporter ;;
+    100) echo prometheus ;;
+    101) echo grafana ;;
     110) echo locust ;;
     *) echo "?" ;;
   esac

@@ -173,6 +173,12 @@ log_drops() {
       if (host >= 71 && host <= 73) return "etcd"
       if (host == 81) return "backup"
       if (host == 82) return "db-migrate"
+      if (host == 91) return "pg-exporter"
+      if (host == 92) return "redis-exporter"
+      if (host == 93) return "nginx-exporter"
+      if (host == 94) return "node-exporter"
+      if (host == 100) return "prometheus"
+      if (host == 101) return "grafana"
       if (host == 110) return "locust"
       return "?"
     }

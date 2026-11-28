@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.admin import require_permission
 from app.config import INSTANCE
+from app.metrics import ORDERS_CREATED
 
 log = logging.getLogger("api.orders")
 router = APIRouter()
@@ -76,6 +77,7 @@ async def create_order(payload: OrderIn, request: Request) -> JSONResponse:
         await request.app.state.events.publish("order.created", data)
     except Exception as exc:
         log.error("order %s not published, rejecting: %s", order_id, exc)
+        ORDERS_CREATED.labels(result="rejected", instance=INSTANCE).inc()
         async with pg.connection() as conn:
             await conn.execute(
                 "UPDATE orders SET status = 'rejected', reason = %s, processed_at = now(), processed_by = %s "
@@ -84,6 +86,7 @@ async def create_order(payload: OrderIn, request: Request) -> JSONResponse:
             )
         raise HTTPException(503, f"{BROKER_DOWN}, попробуйте позже") from exc
     log.info("order %s accepted, published order.created", order_id)
+    ORDERS_CREATED.labels(result="accepted", instance=INSTANCE).inc()
     return JSONResponse(
         {"id": order_id, "status": "pending"},
         status_code=202,

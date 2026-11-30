@@ -126,7 +126,7 @@ services:
     command:
       - |
         set -e
-        mkdir -p /data/postgres /data/redis /data/rabbitmq /data/tailscale /data/prometheus /data/grafana
+        mkdir -p /data/postgres /data/redis /data/rabbitmq /data/tailscale /data/prometheus /data/grafana /data/elasticsearch
         chown 999:999 /data/postgres
         chmod 700 /data/postgres
         chown 999:1000 /data/redis
@@ -134,6 +134,7 @@ services:
         chmod 700 /data/tailscale
         chown 65534:65534 /data/prometheus
         chown 472:472 /data/grafana
+        chown 1000:0 /data/elasticsearch
         ls -ln /data
     volumes:
       - ${DATA_DIR:-./.data}:/data
@@ -574,6 +575,198 @@ services:
       prometheus:
         condition: service_healthy
 
+  elasticsearch:
+    <<: *hardened
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.0
+    hostname: elasticsearch
+    user: "1000:0"
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      xpack.ml.enabled: "false"
+      cluster.routing.allocation.disk.threshold_enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports:
+      - "127.0.0.1:${ELASTIC_PORT:-9200}:9200"
+    volumes:
+      - ${DATA_DIR:-./.data}/elasticsearch:/usr/share/elasticsearch/data
+    networks:
+      ops:
+        ipv4_address: 10.10.7.102
+    healthcheck:
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+      start_interval: 3s
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'"]
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1024M
+    depends_on:
+      init-dirs:
+        condition: service_completed_successfully
+
+  logstash:
+    <<: *hardened
+    image: docker.elastic.co/logstash/logstash:8.17.0
+    hostname: logstash
+    user: "1000:0"
+    environment:
+      LS_JAVA_OPTS: "-Xms256m -Xmx256m"
+      XPACK_MONITORING_ENABLED: "false"
+      API_HTTP_HOST: "0.0.0.0"
+    volumes:
+      - ./infra/logstash/pipeline/logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+    networks:
+      mgmt:
+        ipv4_address: 10.10.6.103
+      ops:
+        ipv4_address: 10.10.7.103
+    healthcheck:
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+      start_interval: 5s
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9600/"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 640M
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+  kibana:
+    <<: *hardened
+    image: docker.elastic.co/kibana/kibana:8.17.0
+    hostname: kibana
+    user: "1000:0"
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        export XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY="$$(cat /run/secrets/kibana_encryption_key)"
+        exec /usr/local/bin/kibana-docker
+    environment:
+      ELASTICSEARCH_HOSTS: http://10.10.7.102:9200
+      SERVER_HOST: "0.0.0.0"
+      TELEMETRY_ENABLED: "false"
+      NODE_OPTIONS: "--max-old-space-size=512"
+    secrets: [kibana_encryption_key]
+    ports:
+      - "127.0.0.1:${KIBANA_PORT:-5601}:5601"
+    networks:
+      ops:
+        ipv4_address: 10.10.7.104
+    healthcheck:
+      interval: 15s
+      timeout: 5s
+      retries: 15
+      start_period: 90s
+      start_interval: 5s
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:5601/api/status | grep -q '\"level\":\"available\"'"]
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1024M
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+  log-shipper:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: services/log-shipper/Dockerfile
+    hostname: log-shipper
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    environment:
+      LOGSTASH_HOST: 10.10.6.103
+      LOGSTASH_PORT: "5044"
+      CONTAINERS_DIR: /var/lib/docker/containers
+      COMPOSE_PROJECT: shop
+    volumes:
+      - ${DOCKER_CONTAINERS_DIR:-/var/lib/docker/containers}:/var/lib/docker/containers:ro
+    networks:
+      mgmt:
+        ipv4_address: 10.10.6.95
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/heartbeat') > 30)"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+    depends_on:
+      logstash:
+        condition: service_healthy
+
+  alertmanager:
+    <<: *hardened
+    image: prom/alertmanager:v0.28.0
+    hostname: alertmanager
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/tmp/alertmanager
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"
+    volumes:
+      - ./infra/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    networks:
+      ops:
+        ipv4_address: 10.10.7.105
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9093/-/healthy"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.2"
+          memory: 64M
+    depends_on:
+      firewall:
+        condition: service_healthy
+
+  siem-alerter:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: services/siem-alerter/Dockerfile
+    hostname: siem-alerter
+    init: true
+    environment:
+      ES_URL: http://10.10.7.102:9200
+      KIBANA_URL: http://10.10.7.104:5601
+      ALERTMANAGER_URL: http://10.10.7.105:9093
+    ports:
+      - "127.0.0.1:${SIEM_PORT:-5050}:5050"
+    networks:
+      ops:
+        ipv4_address: 10.10.7.106
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5050/health', timeout=4)"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 96M
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      alertmanager:
+        condition: service_healthy
+
   tailscale:
     <<: *hardened
     image: tailscale/tailscale:v1.80.0
@@ -701,3 +894,5 @@ secrets:
     file: ./secrets/ts_authkey
   grafana_password:
     file: ./secrets/grafana_password
+  kibana_encryption_key:
+    file: ./secrets/kibana_encryption_key

@@ -87,3 +87,9 @@ waf-log:
 
 demo9:
 	./scripts/demo9.sh
+
+demo10:
+	./scripts/demo10.sh
+
+siem-alerts:
+	curl -fsS http://127.0.0.1:5050/alerts | python3 -m json.tool --no-ensure-ascii

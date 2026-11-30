@@ -33,7 +33,14 @@ CASES=(
   "allow prom-rdexp   prometheus 10.10.6.92 9121  mgmt   L4"
   "allow prom-ngxexp  prometheus 10.10.6.93 9113  mgmt   L4"
   "allow prom-node    prometheus 10.10.6.94 9100  mgmt   L4"
+  "allow shipper-ls   log-shipper 10.10.6.103 5044 mgmt  L4"
   "allow graf-prom    grafana    10.10.7.100 9090 ops    L4"
+  "allow prom-am      prometheus 10.10.7.105 9093 ops    L4"
+  "allow ls-es        logstash   10.10.7.102 9200 ops    L4"
+  "allow kib-es       kibana     10.10.7.102 9200 ops    L4"
+  "allow siem-es      siem-alerter 10.10.7.102 9200 ops  L4"
+  "allow siem-am      siem-alerter 10.10.7.105 9093 ops  L4"
+  "allow am-siem      alertmanager 10.10.7.106 5050 ops  L4"
   "deny  -            redis      10.10.3.41 5432  data   L4"
   "deny  -            worker     10.10.3.21 8000  data   L4"
   "deny  -            worker     10.10.4.61 15672 broker L4"
@@ -41,6 +48,7 @@ CASES=(
   "deny  -            front-1    10.10.1.2  80    front  L4"
   "deny  -            tailscale  10.10.0.2  8000  edge   L4"
   "deny  -            waf        10.10.0.2  8000  edge   L4"
+  "deny  -            grafana    10.10.7.102 9200 ops    L4"
   "deny  -            front-1    10.10.2.21 8000  -      L3"
   "deny  -            front-1    10.10.3.41 5432  -      L3"
   "deny  -            gateway    10.10.3.41 5432  -      L3"
@@ -48,6 +56,8 @@ CASES=(
   "deny  -            waf        10.10.3.41 5432  -      L3"
   "deny  -            grafana    10.10.3.41 5432  -      L3"
   "deny  -            prometheus 10.10.3.41 5432  -      L3"
+  "deny  -            kibana     10.10.3.41 5432  -      L3"
+  "deny  -            elasticsearch 10.10.3.41 5432 -   L3"
 )
 
 PROBE='for target in "$@"; do
@@ -80,8 +90,14 @@ role() {
     92) echo redis-exporter ;;
     93) echo nginx-exporter ;;
     94) echo node-exporter ;;
+    95) echo log-shipper ;;
     100) echo prometheus ;;
     101) echo grafana ;;
+    102) echo elasticsearch ;;
+    103) echo logstash ;;
+    104) echo kibana ;;
+    105) echo alertmanager ;;
+    106) echo siem-alerter ;;
     110) echo locust ;;
     *) echo "?" ;;
   esac

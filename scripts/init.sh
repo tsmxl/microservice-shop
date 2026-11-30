@@ -13,6 +13,7 @@ SECRETS=(
   admin_token
   storage_secret
   grafana_password
+  kibana_encryption_key
 )
 
 env_get() {

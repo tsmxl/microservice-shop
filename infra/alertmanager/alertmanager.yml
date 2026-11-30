@@ -1,0 +1,24 @@
+route:
+  receiver: siem-alerts
+  group_by: [alertname, severity]
+  group_wait: 5s
+  group_interval: 30s
+  repeat_interval: 15m
+  routes:
+    - matchers:
+        - severity = critical
+      receiver: siem-alerts
+    - matchers:
+        - severity = warning
+      receiver: siem-warnings
+
+receivers:
+  - name: siem-alerts
+    webhook_configs:
+      - url: http://10.10.7.106:5050/webhook
+        send_resolved: true
+
+  - name: siem-warnings
+    webhook_configs:
+      - url: http://10.10.7.106:5050/webhook
+        send_resolved: true

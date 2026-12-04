@@ -29,7 +29,7 @@ rcli() {
 }
 
 psql_shop() {
-  docker compose exec -T postgres psql -U shop -d shop -c "$1"
+  docker compose exec -T pg-1 psql -U shop -d shop -c "$1"
 }
 
 wait_order() {
@@ -109,7 +109,7 @@ second="$(place_order "$pid" "$limit")"
 wait_order "$second"
 
 echo "== worker log"
-docker compose logs --no-color worker | grep -E "order ($first|$second) " | tail -n 2 || true
+docker compose logs --no-color worker-1 worker-2 | grep -E "order ($first|$second) " | tail -n 2 || true
 
 echo "== feed:recent in redis"
 curl -fsS "${CA[@]}" "$api/feed?limit=3" | pretty
@@ -126,4 +126,4 @@ rcli --scan --pattern 'product*'
 rcli LLEN feed:recent
 
 echo "== rabbitmq: queues"
-docker compose exec -T rabbitmq rabbitmqctl -q list_queues name type messages consumers
+docker compose exec -T rabbitmq-1 rabbitmqctl -q list_queues name type messages consumers

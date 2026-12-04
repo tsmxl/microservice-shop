@@ -30,6 +30,8 @@ class Events:
                     login=os.environ["AMQP_USER"],
                     password=secret("AMQP_PASSWORD"),
                     timeout=5,
+                    heartbeat=10,
+                    reconnect_interval=1,
                 )
                 channel = await connection.channel(publisher_confirms=True)
                 self.exchange = await channel.declare_exchange(EXCHANGE, aio_pika.ExchangeType.TOPIC, durable=True)
@@ -60,7 +62,14 @@ class Events:
             type=event,
             app_id=envelope["source"],
         )
-        await self.exchange.publish(message, routing_key=event, timeout=PUBLISH_SECONDS)
+        for attempt in range(2):
+            try:
+                await self.exchange.publish(message, routing_key=event, timeout=PUBLISH_SECONDS)
+                return
+            except Exception:
+                if attempt == 1:
+                    raise
+                await asyncio.sleep(1.5)
 
     async def close(self) -> None:
         if self.connection is not None:

@@ -32,7 +32,7 @@ prune:
 	docker builder prune -f
 
 psql:
-	docker compose exec postgres psql -U shop -d shop
+	docker compose exec pg-1 psql -U shop -d shop
 
 demo2:
 	./scripts/demo2.sh
@@ -93,3 +93,31 @@ demo10:
 
 siem-alerts:
 	curl -fsS http://127.0.0.1:5050/alerts | python3 -m json.tool --no-ensure-ascii
+
+pg-status:
+	./scripts/pg-status.sh
+
+pg-rejoin:
+	./scripts/pg-rejoin.sh
+
+chaos-pg:
+	./scripts/chaos-pg.sh
+
+mq-status:
+	docker compose exec rabbitmq-1 rabbitmqctl cluster_status --formatter pretty_table || docker compose exec rabbitmq-2 rabbitmqctl cluster_status --formatter pretty_table
+	docker compose exec rabbitmq-1 rabbitmqctl list_queues name type leader members messages consumers || docker compose exec rabbitmq-2 rabbitmqctl list_queues name type leader members messages consumers
+
+chaos-mq:
+	./scripts/chaos-mq.sh
+
+backup:
+	docker compose exec backup backup run
+
+backup-list:
+	docker compose exec backup backup list
+
+restore-check:
+	docker compose exec backup backup check
+
+restore-demo:
+	./scripts/restore-demo.sh

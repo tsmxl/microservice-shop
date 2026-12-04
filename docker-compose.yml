@@ -20,7 +20,7 @@ x-healthcheck: &healthcheck
   start_interval: 2s
 
 x-backend-env: &backend-env
-  PG_HOST: postgres
+  PG_HOST: pg-1,pg-2
   PG_DB: shop
   PG_USER: shop
   PG_PASSWORD_FILE: /run/secrets/postgres_password
@@ -31,11 +31,17 @@ x-backend-env: &backend-env
   AMQP_PASSWORD_FILE: /run/secrets/rabbitmq_password
 
 x-backend-deps: &backend-deps
-  postgres:
+  pg-1:
+    condition: service_healthy
+  pg-2:
     condition: service_healthy
   redis:
     condition: service_healthy
-  rabbitmq:
+  rabbitmq-1:
+    condition: service_healthy
+  rabbitmq-2:
+    condition: service_healthy
+  rabbitmq-3:
     condition: service_healthy
   db-migrate:
     condition: service_completed_successfully
@@ -96,6 +102,55 @@ x-front: &front
     firewall:
       condition: service_healthy
 
+x-worker: &worker
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+  image: shop-worker:local
+  build:
+    context: .
+    dockerfile: services/worker/Dockerfile
+  init: true
+  environment: *backend-env
+  secrets: [postgres_password, redis_password, rabbitmq_password]
+  healthcheck:
+    <<: *healthcheck
+    test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/heartbeat') > 30)"]
+  deploy:
+    resources:
+      limits:
+        cpus: "${WORKER_CPUS:-0.5}"
+        memory: ${WORKER_MEM:-192M}
+  depends_on: *backend-deps
+
+x-rabbitmq: &rabbitmq
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+  image: rabbitmq:4.1.0-management-alpine
+  user: "100:101"
+  entrypoint: ["sh", "-c"]
+  command:
+    - |
+      rm -f /var/lib/rabbitmq/.erlang.cookie
+      cp /run/secrets/rabbitmq_cookie /var/lib/rabbitmq/.erlang.cookie
+      chmod 400 /var/lib/rabbitmq/.erlang.cookie
+      printf 'default_user = shop\ndefault_pass = %s\n' "$$(cat /run/secrets/rabbitmq_password)" > /etc/rabbitmq/conf.d/90-auth.conf
+      exec docker-entrypoint.sh rabbitmq-server
+  secrets: [rabbitmq_password, rabbitmq_cookie]
+  healthcheck:
+    <<: *healthcheck
+    test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+    timeout: 10s
+    start_period: 60s
+  deploy:
+    resources:
+      limits:
+        cpus: "${RABBITMQ_CPUS:-0.5}"
+        memory: ${RABBITMQ_MEM:-384M}
+
 services:
   firewall:
     build:
@@ -126,18 +181,21 @@ services:
     command:
       - |
         set -e
-        mkdir -p /data/postgres /data/redis /data/rabbitmq /data/tailscale /data/prometheus /data/grafana /data/elasticsearch
-        chown 999:999 /data/postgres
-        chmod 700 /data/postgres
+        mkdir -p /data/pg-1 /data/pg-2 /data/redis /data/rabbitmq-1 /data/rabbitmq-2 /data/rabbitmq-3 /data/tailscale /data/prometheus /data/grafana /data/elasticsearch
+        chown 999:999 /data/pg-1 /data/pg-2
+        chmod 700 /data/pg-1 /data/pg-2
         chown 999:1000 /data/redis
-        chown 100:101 /data/rabbitmq
+        chown 100:101 /data/rabbitmq-1 /data/rabbitmq-2 /data/rabbitmq-3
         chmod 700 /data/tailscale
         chown 65534:65534 /data/prometheus
         chown 472:472 /data/grafana
         chown 1000:0 /data/elasticsearch
+        chown 70:70 /backups /backups-mirror
         ls -ln /data
     volumes:
       - ${DATA_DIR:-./.data}:/data
+      - ${BACKUP_DIR:-./.backups}:/backups
+      - ${BACKUP_MIRROR_DIR:-./.backups-mirror}:/backups-mirror
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     security_opt: ["no-new-privileges:true"]
@@ -146,17 +204,31 @@ services:
       firewall:
         condition: service_healthy
 
-  postgres:
+  pg-1:
     <<: *hardened
     image: postgres:17.6-bookworm
+    hostname: pg-1
     user: "999:999"
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=5
+      - -c
+      - max_replication_slots=5
+      - -c
+      - hot_standby=on
+      - -c
+      - wal_log_hints=on
     environment:
       POSTGRES_DB: shop
       POSTGRES_USER: shop
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-    secrets: [postgres_password]
+    secrets: [postgres_password, pg_replication_password]
     volumes:
-      - ${DATA_DIR:-./.data}/postgres:/var/lib/postgresql/data
+      - ${DATA_DIR:-./.data}/pg-1:/var/lib/postgresql/data
+      - ./infra/postgres/init-primary.sh:/docker-entrypoint-initdb.d/01-replication.sh:ro
     shm_size: 128m
     networks:
       data:
@@ -167,11 +239,40 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "${POSTGRES_CPUS:-1.0}"
-          memory: ${POSTGRES_MEM:-512M}
+          cpus: "${POSTGRES_CPUS:-0.75}"
+          memory: ${POSTGRES_MEM:-384M}
     depends_on:
       init-dirs:
         condition: service_completed_successfully
+
+  pg-2:
+    <<: *hardened
+    image: postgres:17.6-bookworm
+    hostname: pg-2
+    user: "999:999"
+    entrypoint: ["/usr/local/bin/standby-entrypoint.sh"]
+    environment:
+      PRIMARY_HOST: 10.10.3.41
+      PGDATA: /var/lib/postgresql/data
+    secrets: [pg_replication_password]
+    volumes:
+      - ${DATA_DIR:-./.data}/pg-2:/var/lib/postgresql/data
+      - ./infra/postgres/standby-entrypoint.sh:/usr/local/bin/standby-entrypoint.sh:ro
+    shm_size: 128m
+    networks:
+      data:
+        ipv4_address: 10.10.3.42
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "shop", "-d", "shop"]
+    deploy:
+      resources:
+        limits:
+          cpus: "${POSTGRES_CPUS:-0.75}"
+          memory: ${POSTGRES_MEM:-384M}
+    depends_on:
+      pg-1:
+        condition: service_healthy
 
   db-migrate:
     image: migrate/migrate:v4.18.1
@@ -179,7 +280,8 @@ services:
     entrypoint: ["sh", "-c"]
     command:
       - |
-        exec migrate -path /migrations -database "postgres://shop:$$(cat /run/secrets/postgres_password)@postgres:5432/shop?sslmode=disable" up
+        PASS="$$(cat /run/secrets/postgres_password)"
+        migrate -path /migrations -database "postgres://shop:$${PASS}@pg-1:5432/shop?sslmode=disable" up || migrate -path /migrations -database "postgres://shop:$${PASS}@pg-2:5432/shop?sslmode=disable" up
     secrets: [postgres_password]
     volumes:
       - ./db/migrations:/migrations:ro
@@ -195,7 +297,7 @@ services:
           cpus: "0.5"
           memory: 64M
     depends_on:
-      postgres:
+      pg-1:
         condition: service_healthy
 
   redis:
@@ -227,39 +329,62 @@ services:
       init-dirs:
         condition: service_completed_successfully
 
-  rabbitmq:
-    <<: *hardened
-    image: rabbitmq:4.1.0-management-alpine
-    hostname: rabbitmq
-    user: "100:101"
-    entrypoint: ["sh", "-c"]
-    command:
-      - |
-        printf 'default_user = shop\ndefault_pass = %s\n' "$$(cat /run/secrets/rabbitmq_password)" > /etc/rabbitmq/conf.d/90-auth.conf
-        exec docker-entrypoint.sh rabbitmq-server
-    secrets: [rabbitmq_password]
+  rabbitmq-1:
+    <<: *rabbitmq
+    hostname: rabbitmq-1
+    environment:
+      RABBITMQ_NODENAME: rabbit@rabbitmq-1
     volumes:
       - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-shop.conf:ro
       - ./infra/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
-      - ${DATA_DIR:-./.data}/rabbitmq:/var/lib/rabbitmq
+      - ${DATA_DIR:-./.data}/rabbitmq-1:/var/lib/rabbitmq
     networks:
       broker:
         ipv4_address: 10.10.4.61
+        aliases: [rabbitmq]
       mgmt:
         ipv4_address: 10.10.6.61
-    healthcheck:
-      <<: *healthcheck
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      timeout: 10s
-      start_period: 60s
-    deploy:
-      resources:
-        limits:
-          cpus: "${RABBITMQ_CPUS:-1.0}"
-          memory: ${RABBITMQ_MEM:-512M}
     depends_on:
       init-dirs:
         condition: service_completed_successfully
+
+  rabbitmq-2:
+    <<: *rabbitmq
+    hostname: rabbitmq-2
+    environment:
+      RABBITMQ_NODENAME: rabbit@rabbitmq-2
+    volumes:
+      - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-shop.conf:ro
+      - ./infra/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ${DATA_DIR:-./.data}/rabbitmq-2:/var/lib/rabbitmq
+    networks:
+      broker:
+        ipv4_address: 10.10.4.62
+        aliases: [rabbitmq]
+      mgmt:
+        ipv4_address: 10.10.6.62
+    depends_on:
+      rabbitmq-1:
+        condition: service_healthy
+
+  rabbitmq-3:
+    <<: *rabbitmq
+    hostname: rabbitmq-3
+    environment:
+      RABBITMQ_NODENAME: rabbit@rabbitmq-3
+    volumes:
+      - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-shop.conf:ro
+      - ./infra/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ${DATA_DIR:-./.data}/rabbitmq-3:/var/lib/rabbitmq
+    networks:
+      broker:
+        ipv4_address: 10.10.4.63
+        aliases: [rabbitmq]
+      mgmt:
+        ipv4_address: 10.10.6.63
+    depends_on:
+      rabbitmq-1:
+        condition: service_healthy
 
   api-1:
     <<: *api
@@ -300,29 +425,55 @@ services:
       mgmt:
         ipv4_address: 10.10.6.23
 
-  worker:
-    <<: *hardened
-    build:
-      context: .
-      dockerfile: services/worker/Dockerfile
-    hostname: worker
-    init: true
-    environment: *backend-env
-    secrets: [postgres_password, redis_password, rabbitmq_password]
+  worker-1:
+    <<: *worker
+    hostname: worker-1
     networks:
       data:
         ipv4_address: 10.10.3.31
       broker:
         ipv4_address: 10.10.4.31
+
+  worker-2:
+    <<: *worker
+    hostname: worker-2
+    networks:
+      data:
+        ipv4_address: 10.10.3.32
+      broker:
+        ipv4_address: 10.10.4.32
+
+  backup:
+    <<: *hardened
+    image: postgres:17.6-alpine
+    hostname: backup
+    user: "70:70"
+    entrypoint: ["/usr/local/bin/backup"]
+    command: ["loop"]
+    environment:
+      BACKUP_INTERVAL: "${BACKUP_INTERVAL:-3600}"
+      BACKUP_KEEP: "${BACKUP_KEEP:-24}"
+    secrets: [postgres_password]
+    volumes:
+      - ./infra/backup/backup.sh:/usr/local/bin/backup:ro
+      - ${BACKUP_DIR:-./.backups}:/backups
+      - ${BACKUP_MIRROR_DIR:-./.backups-mirror}:/backups-mirror
+    networks:
+      data:
+        ipv4_address: 10.10.3.81
     healthcheck:
       <<: *healthcheck
-      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/heartbeat') > 30)"]
+      test: ["CMD", "sh", "-c", "test -f /tmp/heartbeat"]
     deploy:
       resources:
         limits:
-          cpus: "${WORKER_CPUS:-0.5}"
-          memory: ${WORKER_MEM:-192M}
-    depends_on: *backend-deps
+          cpus: "0.25"
+          memory: 128M
+    depends_on:
+      pg-1:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
 
   front-1:
     <<: *front
@@ -418,7 +569,7 @@ services:
     image: prometheuscommunity/postgres-exporter:v0.16.0
     hostname: pg-exporter
     environment:
-      DATA_SOURCE_URI: postgres:5432/shop?sslmode=disable
+      DATA_SOURCE_URI: pg-1:5432/shop?sslmode=disable
       DATA_SOURCE_USER: shop
       DATA_SOURCE_PASS_FILE: /run/secrets/postgres_password
     secrets: [postgres_password]
@@ -436,7 +587,7 @@ services:
           cpus: "0.2"
           memory: 64M
     depends_on:
-      postgres:
+      pg-1:
         condition: service_healthy
 
   redis-exporter:
@@ -880,10 +1031,14 @@ networks:
 secrets:
   postgres_password:
     file: ./secrets/postgres_password
+  pg_replication_password:
+    file: ./secrets/pg_replication_password
   redis_password:
     file: ./secrets/redis_password
   rabbitmq_password:
     file: ./secrets/rabbitmq_password
+  rabbitmq_cookie:
+    file: ./secrets/rabbitmq_cookie
   admin_password:
     file: ./secrets/admin_password
   admin_token:

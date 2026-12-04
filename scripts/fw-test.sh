@@ -18,14 +18,18 @@ CASES=(
   "allow gw-api       gateway    10.10.2.22 8000  back   L4"
   "allow gw-api       gateway    10.10.2.23 8000  back   L4"
   "allow api-pg       api-1      10.10.3.41 5432  data   L4"
-  "allow worker-pg    worker     10.10.3.41 5432  data   L4"
+  "allow worker-pg    worker-1   10.10.3.41 5432  data   L4"
+  "allow pg-repl      pg-2       10.10.3.41 5432  data   L4"
+  "allow backup-pg    backup     10.10.3.41 5432  data   L4"
   "allow migrate-pg   db-migrate 10.10.3.41 5432  data   L4"
   "allow pgexp-pg     pg-exporter 10.10.3.41 5432 data   L4"
   "allow api-redis    api-1      10.10.3.51 6379  data   L4"
-  "allow worker-redis worker     10.10.3.51 6379  data   L4"
+  "allow worker-redis worker-1   10.10.3.51 6379  data   L4"
   "allow rdexp-redis  redis-exporter 10.10.3.51 6379 data L4"
   "allow api-mq       api-1      10.10.4.61 5672  broker L4"
-  "allow worker-mq    worker     10.10.4.61 5672  broker L4"
+  "allow worker-mq    worker-1   10.10.4.61 5672  broker L4"
+  "allow mq-cluster   rabbitmq-1 10.10.4.62 4369  broker L4"
+  "allow mq-cluster   rabbitmq-1 10.10.4.62 25672 broker L4"
   "allow prom-gw      prometheus 10.10.6.2  8404  mgmt   L4"
   "allow prom-api     prometheus 10.10.6.21 8000  mgmt   L4"
   "allow prom-mq      prometheus 10.10.6.61 15692 mgmt   L4"
@@ -42,8 +46,9 @@ CASES=(
   "allow siem-am      siem-alerter 10.10.7.105 9093 ops  L4"
   "allow am-siem      alertmanager 10.10.7.106 5050 ops  L4"
   "deny  -            redis      10.10.3.41 5432  data   L4"
-  "deny  -            worker     10.10.3.21 8000  data   L4"
-  "deny  -            worker     10.10.4.61 15672 broker L4"
+  "deny  -            backup     10.10.3.51 6379  data   L4"
+  "deny  -            worker-1   10.10.3.21 8000  data   L4"
+  "deny  -            worker-1   10.10.4.61 15672 broker L4"
   "deny  -            api-1      10.10.2.22 8000  back   L4"
   "deny  -            front-1    10.10.1.2  80    front  L4"
   "deny  -            tailscale  10.10.0.2  8000  edge   L4"
@@ -85,6 +90,7 @@ role() {
     4[12]) echo postgres ;;
     51) echo redis ;;
     6[123]) echo rabbitmq ;;
+    81) echo backup ;;
     82) echo db-migrate ;;
     91) echo pg-exporter ;;
     92) echo redis-exporter ;;

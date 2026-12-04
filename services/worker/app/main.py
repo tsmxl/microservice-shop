@@ -52,6 +52,8 @@ async def start_consuming(
                 login=os.environ["AMQP_USER"],
                 password=secret("AMQP_PASSWORD"),
                 timeout=5,
+                heartbeat=10,
+                reconnect_interval=1,
             )
             publish_channel = await connection.channel(publisher_confirms=True)
             exchange = await publish_channel.declare_exchange(EXCHANGE, aio_pika.ExchangeType.TOPIC, durable=True)
@@ -103,6 +105,7 @@ async def main() -> None:
         max_size=5,
         timeout=10,
         kwargs={"row_factory": dict_row},
+        check=AsyncConnectionPool.check_connection,
         open=False,
     )
     await pool.open(wait=False)

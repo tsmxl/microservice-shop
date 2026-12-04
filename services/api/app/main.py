@@ -45,6 +45,7 @@ async def lifespan(app: FastAPI):
         max_size=10,
         timeout=3,
         kwargs={"row_factory": dict_row},
+        check=AsyncConnectionPool.check_connection,
         open=False,
     )
     await app.state.pg.open(wait=False)

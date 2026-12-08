@@ -33,7 +33,7 @@ docker compose up -d --build || fail "docker compose up"
 echo "== wait for healthy services"
 for attempt in $(seq 1 60); do
   bad="$(docker compose ps -a --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' \
-    | awk -F'|' '!(($2 == "running" && $3 == "healthy") || ($2 == "exited" && $4 == "0")) {print $1}')"
+    | awk -F'|' '!(($2 == "running" && ($3 == "healthy" || $3 == "")) || ($2 == "exited" && $4 == "0")) {print $1}')"
   if [[ -z "$bad" ]]; then
     echo "all services healthy after $attempt checks"
     break

@@ -132,6 +132,10 @@ x-rabbitmq: &rabbitmq
   image: rabbitmq:4.1.0-management-alpine
   user: "100:101"
   entrypoint: ["sh", "-c"]
+  extra_hosts:
+    - "rabbitmq-1:10.10.4.61"
+    - "rabbitmq-2:10.10.4.62"
+    - "rabbitmq-3:10.10.4.63"
   command:
     - |
       rm -f /var/lib/rabbitmq/.erlang.cookie
@@ -537,6 +541,7 @@ services:
       PORT: "8080"
       SSL_PORT: "8443"
       PARANOIA: "${WAF_PARANOIA:-1}"
+      ALLOWED_METHODS: "GET HEAD POST OPTIONS PUT PATCH DELETE"
       MODSEC_RULE_ENGINE: "On"
       MODSEC_AUDIT_ENGINE: "RelevantOnly"
       WAF_RATE_LIMIT: "${WAF_RATE_LIMIT:-10r/m}"
@@ -651,6 +656,9 @@ services:
     networks:
       mgmt:
         ipv4_address: 10.10.6.94
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9100/metrics"]
     deploy:
       resources:
         limits:
@@ -755,7 +763,7 @@ services:
       resources:
         limits:
           cpus: "1.0"
-          memory: 1024M
+          memory: 1280M
     depends_on:
       init-dirs:
         condition: service_completed_successfully
@@ -787,7 +795,7 @@ services:
       resources:
         limits:
           cpus: "0.75"
-          memory: 640M
+          memory: 768M
     depends_on:
       elasticsearch:
         condition: service_healthy

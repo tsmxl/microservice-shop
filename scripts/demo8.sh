@@ -12,8 +12,8 @@ code_of() {
 }
 
 wait_waf() {
-  local i state
-  for i in $(seq 1 30); do
+  local state
+  for _ in $(seq 1 30); do
     state="$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose ps -q waf)")"
     if [[ "$state" == healthy ]]; then
       return 0

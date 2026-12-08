@@ -23,9 +23,11 @@ down = []
 for t in sorted(targets, key=lambda x: (x["labels"]["job"], x["scrapeUrl"])):
     job = t["labels"]["job"]
     health = t["health"]
-    print(f"  {job:<12} {t[\"scrapeUrl\"]:<34} {health}")
+    url = t["scrapeUrl"]
+    print(f"  {job:<12} {url:<34} {health}")
     if health != "up":
-        down.append(f"{job}:{t.get(\"lastError\", \"\")}")
+        err = t.get("lastError", "")
+        down.append(f"{job}:{err}")
 if down:
     print("DOWN targets:", down, file=sys.stderr)
     sys.exit(1)
@@ -59,7 +61,7 @@ echo "== 5. Grafana health and provisioned dashboard"
 curl -fsS "$graf/api/health" | python3 -m json.tool
 gpass="$(cat secrets/grafana_password)"
 curl -fsS -u "admin:$gpass" "$graf/api/dashboards/uid/shop-overview" \
-  | python3 -c 'import json, sys; d = json.load(sys.stdin)["dashboard"]; print(f"  dashboard: {d[\"title\"]} ({len(d[\"panels\"])} panels)")'
+  | python3 -c 'import json, sys; d = json.load(sys.stdin)["dashboard"]; title = d["title"]; n = len(d["panels"]); print(f"  dashboard: {title} ({n} panels)")'
 
 echo "== URLs:"
 echo "  Prometheus: $prom"

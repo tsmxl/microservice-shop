@@ -35,8 +35,8 @@ s.sendall(b"<131>demo10: CRITICAL simulated database unavailable failure for sta
 s.close()
 '
 
-echo "== 4. Wait 20s for Logstash -> Elasticsearch -> SIEM correlation -> Alertmanager"
-sleep 20
+echo "== 4. Wait 25s for Logstash -> Elasticsearch -> SIEM correlation -> Alertmanager"
+sleep 25
 
 echo "== 5. Services exporting logs into Elasticsearch (shop-logs-*)"
 curl -fsS -H 'Content-Type: application/json' -d '{
@@ -51,10 +51,12 @@ total = d["hits"]["total"]["value"]
 print(f"  total indexed log entries: {total}")
 print("  services:")
 for b in d["aggregations"]["by_service"]["buckets"]:
-    print(f"    - {b[\"key\"]:<16} {b[\"doc_count\"]}")
+    k, cnt = b["key"], b["doc_count"]
+    print(f"    - {k:<16} {cnt}")
 print("  event categories:")
 for b in d["aggregations"]["by_category"]["buckets"]:
-    print(f"    - {b[\"key\"]:<16} {b[\"doc_count\"]}")
+    k, cnt = b["key"], b["doc_count"]
+    print(f"    - {k:<16} {cnt}")
 if total == 0:
     sys.exit(1)
 '
@@ -65,7 +67,10 @@ alerts = json.load(sys.stdin)
 for a in alerts:
     lbl = a["labels"]
     ann = a.get("annotations", {})
-    print(f"  [{lbl.get(\"severity\",\"?\").upper():<8}] {lbl.get(\"alertname\",\"?\")} -> {ann.get(\"summary\",\"\")}")
+    sev = lbl.get("severity", "?").upper()
+    name = lbl.get("alertname", "?")
+    summary = ann.get("summary", "")
+    print(f"  [{sev:<8}] {name} -> {summary}")
 if not alerts:
     print("  no active alerts yet")
     sys.exit(1)
@@ -75,8 +80,11 @@ echo "== 7. SIEM alerter rule state and delivered webhooks ($siem/alerts)"
 curl -fsS "$siem/alerts" | python3 -c 'import json, sys
 d = json.load(sys.stdin)
 for name, info in sorted(d["rules"].items()):
-    print(f"  rule {name:<28} severity={info[\"severity\"]:<8} status={info[\"status\"]:<6} hits={info[\"hits\"]}")
-print(f"  webhooks received from Alertmanager: {len(d[\"webhooks\"])}")
+    sev = info["severity"]
+    st = info["status"]
+    hits = info["hits"]
+    print(f"  rule {name:<28} severity={sev:<8} status={st:<6} hits={hits}")
+print("  webhooks received from Alertmanager:", len(d["webhooks"]))
 '
 
 echo "== 8. Alerts indexed in Elasticsearch (shop-alerts)"

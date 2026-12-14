@@ -30,15 +30,18 @@ echo "== 4. Promoting standby pg-2 to new primary"
 docker compose exec -T pg-2 psql -U shop -d shop -tAc 'SELECT pg_promote(true, 30);' >/dev/null
 
 echo "== 5. Verifying API automatically switches to pg-2 (no container restart)"
-for _ in $(seq 1 15); do
+reconnected=0
+for _ in $(seq 1 20); do
   health="$(curl -sS "${CA[@]}" "$api/health" || true)"
   if grep -q '"postgres":"ok"' <<< "$health"; then
     t1="$(date +%s)"
     echo "API reconnected to new primary pg-2 in $((t1 - t0))s: $health"
+    reconnected=1
     break
   fi
   sleep 1
 done
+(( reconnected )) || { echo "API did not reconnect to pg-2" >&2; exit 1; }
 
 token="$(printf '{"username":"admin","password":"%s"}' "$(cat secrets/admin_password)" \
   | curl -fsS "${CA[@]}" -H 'Content-Type: application/json' --data-binary @- "$api/auth/login" \

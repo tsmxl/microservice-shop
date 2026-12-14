@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 NETSHOOT=nicolaka/netshoot:v0.13
 
 CASES=(
-  "allow ts-gw        tailscale  10.10.0.2  80    edge   L4"
+  "allow ts-waf       tailscale  10.10.0.4  8443  edge   L4"
   "allow waf-gw       waf        10.10.0.2  443   edge   L4"
   "allow ngxexp-waf   nginx-exporter 10.10.0.4 8080 edge L4"
   "allow locust-gw    locust     10.10.0.2  443   edge   L4"
@@ -43,6 +43,7 @@ CASES=(
   "allow ls-es        logstash   10.10.7.102 9200 ops    L4"
   "allow kib-es       kibana     10.10.7.102 9200 ops    L4"
   "allow siem-es      siem-alerter 10.10.7.102 9200 ops  L4"
+  "allow siem-kib     siem-alerter 10.10.7.104 5601 ops  L4"
   "allow siem-am      siem-alerter 10.10.7.105 9093 ops  L4"
   "allow am-siem      alertmanager 10.10.7.106 5050 ops  L4"
   "deny  -            redis      10.10.3.41 5432  data   L4"
@@ -51,6 +52,7 @@ CASES=(
   "deny  -            worker-1   10.10.4.61 15672 broker L4"
   "deny  -            api-1      10.10.2.22 8000  back   L4"
   "deny  -            front-1    10.10.1.2  80    front  L4"
+  "deny  -            tailscale  10.10.0.2  80    edge   L4"
   "deny  -            tailscale  10.10.0.2  8000  edge   L4"
   "deny  -            waf        10.10.0.2  8000  edge   L4"
   "deny  -            grafana    10.10.7.102 9200 ops    L4"

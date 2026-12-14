@@ -16,24 +16,27 @@ docker compose rm -f pg-1 pg-2 >/dev/null 2>&1 || true
 docker compose run --rm --no-deps --entrypoint sh init-dirs -c \
   'rm -rf /data/pg-1 /data/pg-2 && mkdir -p /data/pg-1 /data/pg-2 && chown 999:999 /data/pg-1 /data/pg-2 && chmod 700 /data/pg-1 /data/pg-2'
 
+wait_healthy() {
+  local svc="$1" state=""
+  for _ in $(seq 1 60); do
+    state="$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose ps -q "$svc")")"
+    [[ "$state" == healthy ]] && return 0
+    sleep 1
+  done
+  echo "$svc did not become healthy (last: $state)" >&2
+  return 1
+}
+
 echo "== starting pg-1 (primary)"
 docker compose up -d pg-1
-for _ in $(seq 1 30); do
-  state="$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose ps -q pg-1)")"
-  [[ "$state" == healthy ]] && break
-  sleep 1
-done
+wait_healthy pg-1
 
 echo "== restoring latest backup into pg-1"
 docker compose exec -T backup backup restore
 
 echo "== starting pg-2 (hot standby syncing via pg_basebackup)"
 docker compose up -d pg-2
-for _ in $(seq 1 30); do
-  state="$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose ps -q pg-2)")"
-  [[ "$state" == healthy ]] && break
-  sleep 1
-done
+wait_healthy pg-2
 
 echo "== topology restored:"
 ./scripts/pg-status.sh

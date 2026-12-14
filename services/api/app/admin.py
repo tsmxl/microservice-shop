@@ -152,10 +152,12 @@ def user_json(row: dict) -> dict:
 async def login(payload: LoginIn, request: Request) -> dict:
     if not hmac.compare_digest(payload.password.encode(), request.app.state.admin_password.encode()):
         AUTH_LOGINS.labels(result="failed", role="admin", instance=INSTANCE).inc()
+        log.warning("auth_failed username=admin")
         await asyncio.sleep(1)
         raise HTTPException(401, "Неверный пароль")
     token = issue_token(request.app.state.admin_token, "admin", "admin")
     AUTH_LOGINS.labels(result="ok", role="admin", instance=INSTANCE).inc()
+    log.info("auth_ok username=admin role=admin")
     return {"token": token, "username": "admin", "role": "admin", "permissions": list(ROLE_PERMISSIONS["admin"])}
 
 
@@ -166,8 +168,10 @@ async def auth_login(payload: AuthLoginIn, request: Request) -> dict:
         if hmac.compare_digest(payload.password.encode(), request.app.state.admin_password.encode()):
             token = issue_token(request.app.state.admin_token, "admin", "admin")
             AUTH_LOGINS.labels(result="ok", role="admin", instance=INSTANCE).inc()
+            log.info("auth_ok username=admin role=admin")
             return {"token": token, "username": "admin", "role": "admin", "permissions": list(ROLE_PERMISSIONS["admin"])}
         AUTH_LOGINS.labels(result="failed", role="admin", instance=INSTANCE).inc()
+        log.warning("auth_failed username=admin")
         await asyncio.sleep(1)
         raise HTTPException(401, "Неверный логин или пароль")
     async with request.app.state.pg.connection() as conn:
@@ -178,10 +182,12 @@ async def auth_login(payload: AuthLoginIn, request: Request) -> dict:
         row = await cur.fetchone()
     if row is None or not row["active"] or not verify_password(payload.password, row["password_hash"]):
         AUTH_LOGINS.labels(result="failed", role="unknown", instance=INSTANCE).inc()
+        log.warning("auth_failed username=%s", username)
         await asyncio.sleep(1)
         raise HTTPException(401, "Неверный логин или пароль")
     token = issue_token(request.app.state.admin_token, row["username"], row["role"])
     AUTH_LOGINS.labels(result="ok", role=row["role"], instance=INSTANCE).inc()
+    log.info("auth_ok username=%s role=%s", row["username"], row["role"])
     return {
         "token": token,
         "username": row["username"],
@@ -263,6 +269,7 @@ async def update_user(
         raise HTTPException(404, "Пользователь не найден")
     user = user_json(row)
     await publish_rbac(request, "user.updated", {"id": user_id, "role": user["role"], "active": user["active"], "by": actor["username"]})
+    log.info("user %s (role=%s active=%s) updated by %s", user["username"], user["role"], user["active"], actor["username"])
     return user
 
 
@@ -278,6 +285,7 @@ async def delete_user(
     if row is None:
         raise HTTPException(404, "Пользователь не найден")
     await publish_rbac(request, "user.deleted", {"id": user_id, "username": row["username"], "by": actor["username"]})
+    log.info("user %s deleted by %s", row["username"], actor["username"])
     return Response(status_code=204)
 
 

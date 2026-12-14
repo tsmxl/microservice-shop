@@ -83,7 +83,7 @@ do_restore() {
   echo "== restoring ${base} into primary ${primary}"
   psql -h "$primary" -d postgres -c \
     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='shop' AND pid <> pg_backend_pid();" >/dev/null || true
-  pg_restore -h "$primary" -d shop --clean --if-exists --no-owner --no-privileges "$file"
+  pg_restore -h "$primary" -d shop --clean --if-exists --single-transaction --no-owner --no-privileges "$file"
   echo "== restore completed"
 }
 

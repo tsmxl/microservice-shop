@@ -641,6 +641,7 @@ services:
 
   node-exporter:
     <<: *hardened
+    security_opt: ["no-new-privileges:true", "label=disable"]
     image: prom/node-exporter:v1.9.0
     hostname: node-exporter
     pid: host
@@ -846,7 +847,7 @@ services:
     user: "0:0"
     cap_drop: [ALL]
     cap_add: [DAC_READ_SEARCH]
-    security_opt: ["no-new-privileges:true"]
+    security_opt: ["no-new-privileges:true", "label=disable"]
     logging: *logging
     environment:
       LOGSTASH_HOST: 10.10.6.103
@@ -955,7 +956,7 @@ services:
     depends_on:
       init-dirs:
         condition: service_completed_successfully
-      gateway:
+      waf:
         condition: service_healthy
 
   locust:

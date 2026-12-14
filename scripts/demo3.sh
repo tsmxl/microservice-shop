@@ -29,7 +29,16 @@ rcli() {
 }
 
 psql_shop() {
-  docker compose exec -T pg-1 psql -U shop -d shop -c "$1"
+  local h rec
+  for h in pg-1 pg-2; do
+    rec="$(docker compose exec -T "$h" psql -U shop -d shop -tAc 'SELECT pg_is_in_recovery()' 2>/dev/null || true)"
+    if [[ "$rec" == "f" ]]; then
+      docker compose exec -T "$h" psql -U shop -d shop -c "$1"
+      return 0
+    fi
+  done
+  echo "no writable postgres primary found" >&2
+  return 1
 }
 
 wait_order() {
@@ -43,7 +52,7 @@ wait_order() {
     fi
     sleep 0.5
   done
-  echo "order $1 is still pending: check make logs S=worker"
+  echo "order $1 is still pending: check make logs S=worker-1"
   return 1
 }
 

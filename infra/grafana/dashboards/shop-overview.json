@@ -116,8 +116,12 @@
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
-          "expr": "sum by (proxy) (rate(haproxy_backend_http_requests_total[1m]))",
-          "legendFormat": "{{proxy}}"
+          "expr": "sum by (proxy) (rate(haproxy_backend_http_responses_total[1m]))",
+          "legendFormat": "backend {{proxy}}"
+        },
+        {
+          "expr": "sum by (proxy) (rate(haproxy_frontend_http_requests_total[1m]))",
+          "legendFormat": "frontend {{proxy}}"
         }
       ]
     },
@@ -174,7 +178,7 @@
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "expr": "sum(rabbitmq_queue_messages)", "legendFormat": "queued msgs" },
-        { "expr": "rabbitmq_connections", "legendFormat": "connections" }
+        { "expr": "sum(rabbitmq_connections)", "legendFormat": "connections" }
       ]
     },
     {

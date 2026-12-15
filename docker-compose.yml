@@ -599,9 +599,12 @@ services:
     <<: *hardened
     image: oliver006/redis_exporter:v1.67.0-alpine
     hostname: redis-exporter
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        REDIS_PASSWORD="$$(cat /run/secrets/redis_password)" exec /redis_exporter
     environment:
       REDIS_ADDR: redis://redis:6379
-      REDIS_PASSWORD_FILE: /run/secrets/redis_password
     secrets: [redis_password]
     networks:
       data:
@@ -777,7 +780,6 @@ services:
     environment:
       LS_JAVA_OPTS: "-Xms256m -Xmx256m"
       XPACK_MONITORING_ENABLED: "false"
-      API_HTTP_HOST: "0.0.0.0"
     volumes:
       - ./infra/logstash/pipeline/logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
     networks:

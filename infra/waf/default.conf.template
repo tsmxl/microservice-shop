@@ -42,7 +42,7 @@ server {
     client_max_body_size 2m;
 
     modsecurity on;
-    modsecurity_rules_file /etc/waf/shop-waf.conf;
+    modsecurity_rules_file /etc/waf/custom-rules.conf;
 
     location /_nicegui/ {
         proxy_pass https://10.10.0.2:443;

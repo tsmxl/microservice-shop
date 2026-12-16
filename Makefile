@@ -86,7 +86,7 @@ waf-log:
 	docker compose logs --no-color --tail 80 waf | grep -E '(ModSecurity|limiting requests)' || true
 
 waf-relax:
-	WAF_RATE_LIMIT=600r/m docker compose up -d waf
+	WAF_RATE_LIMIT=500r/s docker compose up -d waf
 
 waf-strict:
 	docker compose up -d waf

@@ -14,6 +14,9 @@ class ShopUser(HttpUser):
     wait_time = between(0.2, 0.8)
 
     def on_start(self) -> None:
+        ca_bundle = os.environ.get("REQUESTS_CA_BUNDLE")
+        if ca_bundle:
+            self.client.verify = ca_bundle
         self.product_ids: list[int] = []
         response = self.client.get("/api/products", name="/api/products")
         self._track(response)

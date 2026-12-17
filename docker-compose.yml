@@ -573,6 +573,7 @@ services:
     <<: *hardened
     image: prometheuscommunity/postgres-exporter:v0.16.0
     hostname: pg-exporter
+    command: ["--no-collector.stat_bgwriter"]
     environment:
       DATA_SOURCE_URI: pg-1:5432/shop?sslmode=disable
       DATA_SOURCE_USER: shop
